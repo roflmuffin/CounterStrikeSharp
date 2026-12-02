@@ -171,8 +171,8 @@ KHook::Return<bool> PlayerManager::OnClientConnect_Post(IServerGameClients* hook
     return { KHook::Action::Ignore, true };
 }
 
-KHook::Return<void>
-PlayerManager::OnClientPutInServer(IServerGameClients* hookThis, CPlayerSlot slot, char const* pszName, int type, uint64 xuid)
+KHook::Return<void> PlayerManager::OnClientPutInServer(
+    IServerGameClients* hookThis, CPlayerSlot slot, char const* pszName, ClientPutInServerType_t type, uint64 xuid)
 {
     CSSHARP_CORE_TRACE("[PlayerManager][OnClientPutInServer] - {}, {}, {}", slot.Get(), pszName, type);
 
@@ -329,7 +329,7 @@ void PlayerManager::RunThink() const
 {
     // VPROF_BUDGET("CS#::PlayerManager::RunThink", "CS# On Frame");
 
-    for (int i = 0; i <= MaxClients(); i++)
+    for (int i = 0; i < MaxClients(); i++)
     {
         auto player = GetPlayerBySlot(i);
         auto pController = (CCSPlayerController*)globals::entitySystem->GetEntityInstance(CEntityIndex(i + 1));

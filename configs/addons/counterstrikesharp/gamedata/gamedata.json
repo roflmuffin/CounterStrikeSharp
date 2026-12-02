@@ -10,7 +10,7 @@
     "signatures": {
       "library": "server",
       "windows": "48 85 C9 0F 84 ? ? ? ? 48 89 5C 24 ? 55",
-      "linux": "55 48 8D 05 ? ? ? ? 48 89 E5 41 57 4D 89 CF"
+      "linux": "55 48 8D 05 ? ? ? ? 48 89 E5 41 57 4D 89 CF 41 56 4D 89 C6 41 55 49 89 F5"
     }
   },
   "CCSPlayerController_SwitchTeam": {
@@ -293,7 +293,7 @@
   "CCSNavArea_IsValidNavMesh": {
     "signatures": {
       "library": "server",
-      "windows": "48 83 3D ? ? ? ? ? 0F 95 C0 C3 CC CC CC CC C2",
+      "windows": "48 83 3D 90 39 56 01 00 0F 95 C0 C3",
       "linux": "48 8D 05 ? ? ? ? 48 83 38 ? 0F 95 C0 C3"
     }
   }
