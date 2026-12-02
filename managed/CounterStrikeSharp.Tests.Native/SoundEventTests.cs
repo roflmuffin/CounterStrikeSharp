@@ -80,6 +80,20 @@ public class SoundEventTests
     }
 
     [Fact]
+    public async Task SetParam_WithoutAName_Throws()
+    {
+        await Server.NextFrameAsync(() =>
+        {
+            using var sound = new SoundEvent(TestSound);
+
+            Assert.Throws<NativeException>(() => sound.SetParam(null!, 0.5f));
+            Assert.Throws<NativeException>(() => sound.SetParam(null!, 1));
+            Assert.Throws<NativeException>(() => sound.SetParam(null!, new Vector(1, 2, 3)));
+            Assert.Throws<NativeException>(() => sound.SetParam("", 0.5f));
+        });
+    }
+
+    [Fact]
     public async Task EmitTo_SendsToASinglePlayer()
     {
         await InitializeAsync();

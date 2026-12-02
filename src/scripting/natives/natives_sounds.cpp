@@ -53,12 +53,27 @@ static void SoundEventRelease(ScriptContext& script_context)
     delete soundEvent;
 }
 
+static const char* GetParameterName(ScriptContext& script_context)
+{
+    auto name = script_context.GetArgument<const char*>(1);
+    if (!name || name[0] == '\0')
+    {
+        script_context.ThrowNativeError("Sound event parameter name cannot be empty");
+        return nullptr;
+    }
+
+    return name;
+}
+
 static void SoundEventSetFloat(ScriptContext& script_context)
 {
     auto soundEvent = GetSoundEvent(script_context);
     if (!soundEvent) return;
 
-    soundEvent->SetFloat(script_context.GetArgument<const char*>(1), script_context.GetArgument<float>(2));
+    auto name = GetParameterName(script_context);
+    if (!name) return;
+
+    soundEvent->SetFloat(name, script_context.GetArgument<float>(2));
 }
 
 static void SoundEventSetInt(ScriptContext& script_context)
@@ -66,13 +81,19 @@ static void SoundEventSetInt(ScriptContext& script_context)
     auto soundEvent = GetSoundEvent(script_context);
     if (!soundEvent) return;
 
-    soundEvent->SetInt(script_context.GetArgument<const char*>(1), script_context.GetArgument<int32>(2));
+    auto name = GetParameterName(script_context);
+    if (!name) return;
+
+    soundEvent->SetInt(name, script_context.GetArgument<int32>(2));
 }
 
 static void SoundEventSetVector(ScriptContext& script_context)
 {
     auto soundEvent = GetSoundEvent(script_context);
     if (!soundEvent) return;
+
+    auto name = GetParameterName(script_context);
+    if (!name) return;
 
     auto value = script_context.GetArgument<Vector*>(2);
     if (!value)
@@ -81,7 +102,7 @@ static void SoundEventSetVector(ScriptContext& script_context)
         return;
     }
 
-    soundEvent->SetVector(script_context.GetArgument<const char*>(1), *value);
+    soundEvent->SetVector(name, *value);
 }
 
 static int32 SoundEventEmit(ScriptContext& script_context)
