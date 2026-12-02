@@ -97,7 +97,7 @@ void SoundEvent::SetVector(const char* pszParameterName, const Vector& value)
 
 int32 SoundEvent::Emit(int32 nSourceEntityIndex, uint64 recipientMask)
 {
-    INetworkMessageInternal* pNetMsg = globals::networkMessages->FindNetworkMessageById(GE_SosStartSoundEvent);
+    NetMessageInfo_t* pNetMsg = globals::networkMessages->FindNetworkMessageById(GE_SosStartSoundEvent);
     if (!pNetMsg)
     {
         CSSHARP_CORE_ERROR("[SoundEvent] Failed to find the SosStartSoundEvent network message");
@@ -128,7 +128,7 @@ int32 SoundEvent::Emit(int32 nSourceEntityIndex, uint64 recipientMask)
 
 void SoundEvent::Stop(int32 nGuid, uint64 recipientMask)
 {
-    INetworkMessageInternal* pNetMsg = globals::networkMessages->FindNetworkMessageById(GE_SosStopSoundEvent);
+    NetMessageInfo_t* pNetMsg = globals::networkMessages->FindNetworkMessageById(GE_SosStopSoundEvent);
     if (!pNetMsg)
     {
         CSSHARP_CORE_ERROR("[SoundEvent] Failed to find the SosStopSoundEvent network message");
