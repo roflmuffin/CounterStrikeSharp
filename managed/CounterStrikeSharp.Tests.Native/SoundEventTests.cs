@@ -131,6 +131,19 @@ public class SoundEventTests
             sound.Dispose();
         });
     }
+
+    [Fact]
+    public async Task UseAfterDispose_Throws()
+    {
+        await Server.NextFrameAsync(() =>
+        {
+            var sound = new SoundEvent(TestSound);
+            sound.Dispose();
+
+            Assert.Throws<ObjectDisposedException>(() => sound.SetParam(SoundEvent.Volume, 0.5f));
+            Assert.Throws<ObjectDisposedException>(() => sound.EmitToAll());
+        });
+    }
 }
 
 /// <summary>

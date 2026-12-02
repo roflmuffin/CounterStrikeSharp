@@ -76,20 +76,20 @@ public class SoundEvent : NativeObject, IDisposable
     /// reaches the client, but whether it has an effect depends on the operator stack behind the sound.
     /// </param>
     /// <param name="value">Value to send.</param>
-    public void SetParam(string name, float value) => NativeAPI.SoundEventSetFloat(Handle, name, value);
+    public void SetParam(string name, float value) => NativeAPI.SoundEventSetFloat(HandleOrThrow, name, value);
 
     /// <inheritdoc cref="SetParam(string,float)"/>
-    public void SetParam(string name, int value) => NativeAPI.SoundEventSetInt(Handle, name, value);
+    public void SetParam(string name, int value) => NativeAPI.SoundEventSetInt(HandleOrThrow, name, value);
 
     /// <inheritdoc cref="SetParam(string,float)"/>
-    public void SetParam(string name, Vector value) => NativeAPI.SoundEventSetVector(Handle, name, value.Handle);
+    public void SetParam(string name, Vector value) => NativeAPI.SoundEventSetVector(HandleOrThrow, name, value.Handle);
 
     /// <summary>
     /// Emits the sound to the given players.
     /// </summary>
     /// <returns>The guid the sound was started with, which <see cref="Stop"/> takes.</returns>
     public int Emit(RecipientFilter recipients) =>
-        NativeAPI.SoundEventEmit(Handle, SourceEntityIndex, recipients.GetRecipientMask());
+        NativeAPI.SoundEventEmit(HandleOrThrow, SourceEntityIndex, recipients.GetRecipientMask());
 
     /// <inheritdoc cref="Emit"/>
     public int EmitToAll()
@@ -117,9 +117,13 @@ public class SoundEvent : NativeObject, IDisposable
         NativeAPI.SoundEventStop(guid, recipients.GetRecipientMask());
     }
 
+    // The native object is deleted a frame after Dispose, so nothing may reach it through a disposed instance.
+    private IntPtr HandleOrThrow => _disposed ? throw new ObjectDisposedException(nameof(SoundEvent)) : Handle;
+
     private void ReleaseUnmanagedResources()
     {
-        if (_disposed) return;
+        // An instance whose constructor threw has no native object to release.
+        if (_disposed || Handle == IntPtr.Zero) return;
 
         _disposed = true;
 
