@@ -362,7 +362,7 @@ KHook::Return<void> DetourFireOutputInternal(CEntityIOOutput* const pThis,
     if (pCaller)
     {
         vecSearchKeys.push_back(OutputKey_t(pCaller->GetClassname(), pThis->m_pDesc->m_pName));
-        OutputKey_t(pCaller->GetClassname(), "*");
+        vecSearchKeys.push_back(OutputKey_t(pCaller->GetClassname(), "*"));
     }
 
     std::vector<CallbackPair*> vecCallbackPairs;
