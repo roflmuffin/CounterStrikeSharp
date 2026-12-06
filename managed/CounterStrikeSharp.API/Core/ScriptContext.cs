@@ -27,6 +27,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -433,6 +434,20 @@ namespace CounterStrikeSharp.API.Core
             return GetResult(type, &context->result[0]);
         }
 
+        private static readonly ConditionalWeakTable<Type, Func<IntPtr, object>> NativeObjectFactories = new();
+
+        private static Func<IntPtr, object> CreateNativeObjectFactory(Type type)
+        {
+            var constructor = type.IsAbstract ? null : type.GetConstructor(new[] { typeof(IntPtr) });
+            if (constructor == null)
+            {
+                return pointer => Activator.CreateInstance(type, pointer)!;
+            }
+
+            var invoker = ConstructorInvoker.Create(constructor);
+            return pointer => invoker.Invoke(pointer);
+        }
+
         [SecurityCritical]
         internal unsafe object GetResult(Type type, byte* ptr)
         {
@@ -450,8 +465,7 @@ namespace CounterStrikeSharp.API.Core
 
             if (typeof(NativeObject).IsAssignableFrom(type))
             {
-                var pointer = (IntPtr)GetResult(typeof(IntPtr), ptr);
-                return Activator.CreateInstance(type, pointer);
+                return NativeObjectFactories.GetValue(type, CreateNativeObjectFactory)(*(IntPtr*)ptr);
             }
 
             if (type == typeof(Color))

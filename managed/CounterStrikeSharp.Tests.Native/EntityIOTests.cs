@@ -111,4 +111,36 @@ public class EntityIOTests
             entity.Remove();
         }
     }
+
+    [Fact]
+    public async Task HookEntityOutput_WithWildcardOutputName_IsCalled()
+    {
+        var entity = Utilities.CreateEntityByName<CBaseModelEntity>("prop_dynamic");
+
+        Assert.NotNull(entity);
+
+        var mock = new Mock<Action>();
+        var callback = FunctionReference.Create(mock.Object);
+        var isHooked = false;
+
+        try
+        {
+            NativeAPI.HookEntityOutput("prop_dynamic", "*", callback, HookMode.Pre);
+            isHooked = true;
+            NativeAPI.AcceptInput(entity.Handle, "FireUser1", IntPtr.Zero, IntPtr.Zero, "", 0);
+            await WaitOneFrame();
+
+            Assert.NotEmpty(mock.Invocations);
+        }
+        finally
+        {
+            if (isHooked)
+            {
+                NativeAPI.UnhookEntityOutput("prop_dynamic", "*", callback, HookMode.Pre);
+            }
+
+            FunctionReference.Remove(callback.Identifier);
+            entity.Remove();
+        }
+    }
 }
