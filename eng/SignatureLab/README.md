@@ -22,7 +22,13 @@ The PR and job summary show each candidate as a unified Git diff against the sam
 
 The workflow raises one PR for changes to `baseline.csv`, `gamedata.json` or both. A baseline-only PR keeps the reference current when no signatures or slots need changing. Merging the PR promotes the new baseline. Closing it leaves the old baseline in use. The workflow never merges automatically. Identical manifests skip matching, decompilation and API calls.
 
-A missing or conflicting match keeps the old baseline. An unresolved signature can carry forward if it still has one hit in each build and either has a perfect instruction score or is an interior site with no confirmed function entry. An unresolved slot must retain its index, an identical instruction fingerprint and at least two matching neighbors. The report records which baseline the PR will use.
+The sync fills gaps in the pinned gamedata from the working tree for each platform. It checks new server signatures just like existing ones. It also checks new slot values for methods listed in [hints.json](SignatureLab/hints.json). Removing a value or moving a signature to another library drops it from the server review.
+
+The sync preserves manual edits. For example, if you fix a signature after a failed comparison, the next run checks your pattern against the target build. It must match exactly once in the entire target binary, inside the code section. The same check applies to a signature with no baseline match. A manually edited slot must match a verified candidate or a candidate with an identical instruction fingerprint and at least two matching neighbors. The report lists successful checks under **Manual edits that match the target build**. A failed check leaves the value in review and keeps the old baseline.
+
+Every signature carried forward must meet the same target uniqueness rule. An unresolved signature also needs one baseline hit and either a perfect instruction score or an interior site with no confirmed function entry. An unresolved slot must retain its index, an identical instruction fingerprint and at least two matching neighbors. The report records which baseline the PR will use.
+
+If Ghidra cannot decompile a site, the job logs the error and the report marks the pseudo-C as unavailable. Other proposals are kept. Missing output or a result set that does not match the requested addresses still fails the run.
 
 The job caches the verified server libraries in Actions under the manifest checksum. Game binaries stay out of Git. If a cache expires and Steam has retired anonymous access, supply a verified pair under `servers/<build>/` locally or pin an accessible pair with its matching gamedata. [manifests.csv](manifests.csv) and [Replay.cs](SignatureLab/Replay.cs) are fixed historical test fixtures, independent of the rolling baseline.
 

@@ -54,6 +54,35 @@ public class WorkflowTests : IDisposable
     }
 
     [Fact]
+    public void GhidraAttachesSiteErrorsEvenWhenNoSiteHasLines()
+    {
+        var path = Path.Combine(tmp.FullName, "context.json");
+        File.WriteAllText(path, """{"0x10":{"error":"No function could be reconstructed"}}""");
+        var example = Example();
+        Ghidra.AttachOutput(path, "server", "", example.Before);
+        var context = Assert.Single(example.Before).Context;
+        Assert.Equal("No function could be reconstructed", context!.Error);
+        Assert.Null(context.Lines);
+        Assert.Contains("pseudo-C unavailable", new Review("1", "2", [example]).Markdown());
+    }
+
+    [Fact]
+    public void GhidraRequiresAnOutputFileAndOneResultPerDistinctAddress()
+    {
+        var path = Path.Combine(tmp.FullName, "context.json");
+        Site[] sites = [new("0x10"), new("0x10")];
+        void Attach() => Ghidra.AttachOutput(path, "server", "log", sites);
+        Assert.Contains("Ghidra failed", Assert.Throws<InvalidDataException>(Attach).Message);
+        File.WriteAllText(path, "{}");
+        Assert.Throws<InvalidDataException>(Attach);
+        File.WriteAllText(path, """{"0x20":{"error":"missing"}}""");
+        Assert.Contains("0x10", Assert.Throws<InvalidDataException>(Attach).Message);
+        var context = new Context(["return;"], 0, "Function entry", null);
+        var contexts = Ghidra.Contexts(new Dictionary<string, Context> { ["0x10"] = context }, sites);
+        Assert.Equal([context, context], contexts);
+    }
+
+    [Fact]
     public void KeepDuplicateSlotsAndIncludeUnrankedPatternHits()
     {
         var report = new Analysis("windows", "old", "new",
@@ -77,11 +106,75 @@ public class WorkflowTests : IDisposable
         var current = baseline.DeepClone().AsObject();
         current["Clear"]!["offsets"]!["linux"] = slot;
         var entry = new Entry("Clear", "linux", "Vtable", "proposed", null, [new("0x10", Slot: 6)], [new("0x20", Slot: 7)]);
-        var merged = entry.Merge(baseline, current);
+        var merged = entry.Merge(baseline, current, RepairTests.Image());
         Assert.Equal(status, merged.Status);
         Assert.Equal(status != "review", merged.CanAdvance());
         Assert.Equal(result, (int)current["Clear"]!["offsets"]!["linux"]!);
         Assert.Equal(19, (int)current["Clear"]!["offsets"]!["windows"]!);
+    }
+
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(8, true)]
+    [InlineData(9, false)]
+    [InlineData(10, false)]
+    public void ManualSlotMustMatchATrustedCandidate(int slot, bool advance)
+    {
+        var pinned = JsonNode.Parse("""{"Clear":{"offsets":{"linux":6}}}""")!.AsObject();
+        var current = pinned.DeepClone().AsObject();
+        current["Clear"]!["offsets"]!["linux"] = slot;
+        var entry = new Entry("Clear", "linux", "Vtable", "review", "weak or ambiguous slot",
+            [new("0x10", Slot: 6)], [new("0x20", 0.8, 7, 2, true), new("0x30", 1, 8, 2), new("0x40", 1, 9, 1)]);
+        var merged = entry.Merge(pinned, current, RepairTests.Image());
+        Assert.Equal(advance ? "manual" : "review", merged.Status);
+        Assert.Equal(advance, new Review("123", "124", [merged]).Advance);
+        Assert.Equal(slot, (int)current["Clear"]!["offsets"]!["linux"]!);
+    }
+
+    [Theory]
+    [InlineData("33 44", null)]
+    [InlineData("55 66", "0 times")]
+    [InlineData("11 22", "2 times")]
+    [InlineData("99 00", "outside")]
+    [InlineData("??", "invalid")]
+    public void ManualSignatureNeedsOneHitInCodeAcrossTheWholeImage(string pattern, string? failure)
+    {
+        var pinned = JsonNode.Parse("""{"Read":{"signatures":{"library":"server","linux":"AA BB"}}}""")!.AsObject();
+        var current = pinned.DeepClone().AsObject();
+        current["Read"]!["signatures"]!["linux"] = pattern;
+        var server = RepairTests.Image([0x11, 0x22, 0x33, 0x44]);
+        var target = server with { CodeOffset = 4, Image = [0x99, 0x00, 0x11, 0x22, .. server.Code] };
+        var entry = Example().Merge(pinned, current, target);
+        var review = new Review("123", "124", [entry]);
+        Assert.Equal(pattern, (string)current["Read"]!["signatures"]!["linux"]!);
+        Assert.Equal(failure == null, review.Advance);
+        if (failure == null)
+        {
+            string page = review.Markdown();
+            Assert.Equal("manual", entry.Status);
+            Assert.Contains("Manual edits", page);
+            Assert.Contains("`Read` · RVA `0x1002`", page);
+            Assert.DoesNotContain("after comparing ambiguous candidates", page);
+        }
+        else
+        {
+            Assert.Equal("review", entry.Status);
+            Assert.Contains(failure, entry.Reason);
+        }
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"Read":{"signatures":{"library":"server","windows":"11"}}}""")]
+    [InlineData("""{"Read":{"signatures":{"library":"engine","linux":"11"}}}""")]
+    public void RemovedAndNonServerValuesDropOutOfReview(string json)
+    {
+        var pinned = JsonNode.Parse("""{"Read":{"signatures":{"library":"server","linux":"11"}}}""")!.AsObject();
+        var current = JsonNode.Parse(json)!.AsObject();
+        var entry = Example().Merge(pinned, current, RepairTests.Image());
+        Assert.Equal("unchanged", entry.Status);
+        Assert.True(entry.CanAdvance());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), current));
     }
 
     [Fact]
@@ -98,7 +191,10 @@ public class WorkflowTests : IDisposable
         Assert.False((signature with { After = [hit, hit] }).CanAdvance());
         Assert.False((signature with { After = [] }).CanAdvance());
         Assert.False((signature with { After = [hit with { Score = 0.7 }] }).CanAdvance());
-        report.Entries.Add(signature with { Reason = "repository value diverged from baseline" });
+        var pinned = JsonNode.Parse("""{"Read":{"signatures":{"library":"server","linux":"11"}}}""")!.AsObject();
+        var current = pinned.DeepClone().AsObject();
+        current["Read"]!["signatures"]!["linux"] = "22";
+        report.Entries.Add(signature.Merge(pinned, current, RepairTests.Image([0x11])));
         Assert.False(report.Advance);
         Assert.Contains("Keeping baseline", report.Markdown());
         Assert.True(new Review("123", "124", []).Advance);
@@ -221,7 +317,7 @@ public class WorkflowTests : IDisposable
         var stub = new Stub();
         await Resolve(item, stub, null);
         Assert.Null(stub.Body);
-        foreach (var blocked in new[] { item with { Reason = "repository value diverged from baseline" },
+        foreach (var blocked in new[] { item with { Reason = "repository value matches the target 0 times" },
             item with { Reason = "existing match remains plausible" }, item with { Truncated = true },
             item with { After = [item.After[0]] }, item with { Before = [] }, item with { Before = [new("0x10")] } })
         {

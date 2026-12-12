@@ -59,6 +59,14 @@ internal static class Pattern
         return hits.ToArray();
     }
 
+    public static int[] ScanCode(Server server, int[] pattern, out int totalHits)
+    {
+        var hits = Scan(server.Image, pattern);
+        totalHits = hits.Length;
+        return hits.Select(hit => hit - server.CodeOffset)
+                   .Where(pos => pos >= 0 && pos <= server.Code.Length - pattern.Length).ToArray();
+    }
+
     public static bool UniqueAt(Server server, int position, int[] pattern) =>
         Scan(server.Image, pattern) is [var hit] && hit == server.CodeOffset + position;
 

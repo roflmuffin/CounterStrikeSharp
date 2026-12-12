@@ -71,8 +71,8 @@ internal static class Replay
                 var expected = inputs[old].DeepClone().AsObject();
                 var reference = inputs[target];
                 var data = expected.DeepClone().AsObject();
-                var report = Analysis.Run(source, file, data, hints, Path.Combine(output, $"{target}-{platform}"));
-                byte[] binary = File.ReadAllBytes(file);
+                var (report, updated) = Analysis.Run(source, file, data, hints, Path.Combine(output, $"{target}-{platform}"));
+                byte[] binary = updated.Image;
                 if (report.Platform != platform || report.Target != Convert.ToHexStringLower(SHA256.HashData(binary)) ||
                     report.Baseline != Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(source))) ||
                     report.Findings.Count != expected.Count(kv => kv.Value!["signatures"] != null) || report.Slots.Count == 0)

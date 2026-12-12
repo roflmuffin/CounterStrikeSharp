@@ -26,12 +26,27 @@ internal static class Ghidra
             string log = Tool.Run(exe, tmp.FullName, 600, tmp.FullName, "Review", "-import", Path.GetFullPath(binary),
                                   "-noanalysis", "-deleteProject", "-scriptPath", Path.GetFullPath("ghidra"),
                                   "-postScript", "ReviewContext.java", input, output);
-            if (!File.Exists(output)) throw new InvalidDataException($"Ghidra failed for {binary}\n{log[Math.Max(0, log.Length - 2000)..]}");
-            var result = JsonSerializer.Deserialize<Dictionary<string, Context>>(File.ReadAllText(output), JsonSerializerOptions.Web);
-            if (result == null || result.Count != requests.Length || !result.Values.Any(c => c.Lines is { Length: > 0 }))
-                throw new InvalidDataException($"Missing Ghidra context for {binary}.");
-            foreach (var site in sites) site.Context = result[site.Rva];
+            AttachOutput(output, binary, log, sites);
         }
         finally { tmp.Delete(true); }
+    }
+
+    internal static void AttachOutput(string output, string binary, string log, Site[] sites)
+    {
+        if (!File.Exists(output)) throw new InvalidDataException($"Ghidra failed for {binary}\n{log[Math.Max(0, log.Length - 2000)..]}");
+        var result = JsonSerializer.Deserialize<Dictionary<string, Context>>(File.ReadAllText(output), JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException($"Missing Ghidra context for {binary}.");
+        var contexts = Contexts(result, sites);
+        foreach (var (rva, context) in result)
+            if (context.Error != null) Console.WriteLine($"Ghidra {binary} at {rva} failed: {context.Error}");
+        for (int i = 0; i < sites.Length; i++) sites[i].Context = contexts[i];
+    }
+
+    internal static Context[] Contexts(IReadOnlyDictionary<string, Context> result, Site[] sites)
+    {
+        if (result.Count != sites.Select(s => s.Rva).Distinct().Count())
+            throw new InvalidDataException("Ghidra result count does not match requested sites.");
+        return sites.Select(s => result.TryGetValue(s.Rva, out var context) && context != null
+            ? context : throw new InvalidDataException($"Missing Ghidra context for {s.Rva}.")).ToArray();
     }
 }

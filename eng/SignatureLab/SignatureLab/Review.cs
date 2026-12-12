@@ -22,6 +22,7 @@ internal record Review(string Baseline, string Target, List<Entry> Entries)
         var changes = Entries.Where(e => e.Status == "proposed").ToArray();
         var pending = Entries.Where(e => e.Status == "review").ToArray();
         var confirmed = Entries.Where(e => e.Status == "confirmed").ToArray();
+        var manual = Entries.Where(e => e.Status == "manual").ToArray();
         var page = new StringBuilder().AppendLine($"## CS2 build {Label(Target)}").AppendLine();
         if (Baseline == Target && Entries.Count == 0)
             return page.AppendLine("The public build matches the repository baseline.").ToString();
@@ -44,7 +45,18 @@ internal record Review(string Baseline, string Target, List<Entry> Entries)
             }
             page.AppendLine();
         }
-        if (Entries.Count == 0) return page.ToString();
+        if (manual.Length > 0)
+        {
+            page.AppendLine("### Manual edits that match the target build").AppendLine();
+            foreach (var entry in manual)
+            {
+                var site = entry.After.Single();
+                string match = site.Slot is int slot ? $"slot `{slot}`" : $"RVA `{site.Rva}`";
+                page.AppendLine($"- {entry.Platform} · `{Label(entry.Name)}` · {match}");
+            }
+            page.AppendLine();
+        }
+        if (Entries.Count == manual.Length) return page.ToString();
         page.AppendLine("## Review").AppendLine()
             .AppendLine("Check unresolved entries and smoke-test both platforms before merging.").AppendLine()
             .AppendLine("Each diff compares the baseline (`-`) with one candidate (`+`). `/* match */` marks the entry or mapped line. " +

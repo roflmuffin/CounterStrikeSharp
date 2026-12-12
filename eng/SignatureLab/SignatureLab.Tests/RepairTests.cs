@@ -55,7 +55,7 @@ public class RepairTests
          "Field":{"offsets":{"linux":42}}}
         """)!.AsObject();
 
-    private static Server Image(params byte[][] bodies)
+    internal static Server Image(params byte[][] bodies)
     {
         var bytes = new List<byte>();
         var entries = new List<int>();
@@ -66,6 +66,102 @@ public class RepairTests
             bytes.Add(0xCC);
         }
         return new("linux", "", 0x1000, bytes.ToArray(), entries.ToArray());
+    }
+
+    [Fact]
+    public void ReferenceFillsMissingEntriesFieldsAndPlatformsWithoutChangingEitherInput()
+    {
+        var pinned = Data();
+        var current = Data();
+        pinned["Example"]!["signatures"]!.AsObject().Remove("windows");
+        current["Example"]!["signatures"]!["linux"] = "33 44";
+        current["Example"]!["offsets"] = new JsonObject { ["linux"] = 3 };
+        current["Field"]!["offsets"]!["linux"] = 1;
+        current["Field"]!["offsets"]!["windows"] = 2;
+        current["New"] = current["Example"]!.DeepClone();
+        var reference = Sync.Reference(pinned, current);
+
+        Assert.Equal("55 48 89 E5 48 83 EC 20", (string)reference["Example"]!["signatures"]!["linux"]!);
+        Assert.Equal("11 22", (string)reference["Example"]!["signatures"]!["windows"]!);
+        Assert.Equal(3, (int)reference["Example"]!["offsets"]!["linux"]!);
+        Assert.Equal(42, (int)reference["Field"]!["offsets"]!["linux"]!);
+        Assert.Equal(2, (int)reference["Field"]!["offsets"]!["windows"]!);
+        Assert.True(JsonNode.DeepEquals(current["New"], reference["New"]));
+        Assert.Null(pinned["New"]);
+        Assert.Null(pinned["Example"]!["signatures"]!["windows"]);
+        Assert.Equal("33 44", (string)current["Example"]!["signatures"]!["linux"]!);
+    }
+
+    [Fact]
+    public void NewSignatureBrokenByTargetBlocksAdvance()
+    {
+        var current = Data();
+        var reference = Sync.Reference(new JsonObject(), current);
+        var target = Image(Other);
+        var rows = Repair.Run(Image(Body), target, reference.DeepClone().AsObject());
+        var analysis = new Analysis("linux", "old", "new", rows, []);
+        var entry = Assert.Single(analysis.Cases()).Merge(reference, current, target);
+        Assert.Equal("review", entry.Status);
+        Assert.False(new Review("1", "2", [entry]).Advance);
+        Assert.True(JsonNode.DeepEquals(Data(), current));
+    }
+
+    [Theory]
+    [InlineData(0, "no baseline match", true)]
+    [InlineData(2, "baseline not unique", false)]
+    public void OnlyMissingBaselineMatchesCanUseTargetAlone(int count, string reason, bool advance)
+    {
+        var old = count == 0 ? Image(Other) : Image(Body, Body);
+        var target = Image(Body);
+        var rows = Repair.Run(old, target, Data());
+        Assert.Equal(reason, Assert.Single(rows).Reason);
+        var analysis = new Analysis("linux", "old", "new", rows, []);
+        var entry = Assert.Single(analysis.Cases()).Merge(Data(), Data(), target);
+        Assert.Equal(advance, new Review("1", "2", [entry]).Advance);
+    }
+
+    [Fact]
+    public void AManualEditIsCheckedEvenWhenThePinnedSignatureIsUnchanged()
+    {
+        var target = Image(Body);
+        var current = Data();
+        current["Example"]!["signatures"]!["linux"] = "11 22";
+        var rows = Repair.Run(target, target, Data());
+        Assert.Equal("unchanged", Assert.Single(rows).Status);
+        var analysis = new Analysis("linux", "old", "new", rows, []);
+        var entry = Assert.Single(analysis.Cases()).Merge(Data(), current, target);
+        Assert.False(entry.CanAdvance());
+        Assert.Contains("0 times", entry.Reason);
+    }
+
+    [Fact]
+    public void AProposedRepairCannotOverwriteAManualSignature()
+    {
+        var target = Image(Other, Changed);
+        var current = Data();
+        current["Example"]!["signatures"]!["linux"] = "48 83 EC 40";
+        var rows = Repair.Run(Image(Body, Other), target, Data());
+        Assert.Equal("proposed", Assert.Single(rows).Status);
+        var analysis = new Analysis("linux", "old", "new", rows, []);
+        var entry = Assert.Single(analysis.Cases()).Merge(Data(), current, target);
+        Assert.Equal("manual", entry.Status);
+        Assert.Null(entry.Replacement);
+        Assert.Equal("48 83 EC 40", (string)current["Example"]!["signatures"]!["linux"]!);
+    }
+
+    [Fact]
+    public void AnExtraHitOutsideCodeBlocksUnchangedAndUnresolvedSignatures()
+    {
+        var old = Image(Body);
+        var target = old with { Image = [.. old.Code, .. Body] };
+        foreach (var baseline in new[] { old, old with { Entries = [] }, Image(Other) })
+        {
+            var rows = Repair.Run(baseline, target, Data());
+            var analysis = new Analysis("linux", "old", "new", rows, []);
+            var entry = Assert.Single(analysis.Cases()).Merge(Data(), Data(), target);
+            Assert.Equal("review", entry.Status);
+            Assert.False(entry.CanAdvance());
+        }
     }
 
     [Fact]

@@ -30,7 +30,7 @@ internal static class Repair
 
             var bytes = Pattern.Parse(pattern);
             var before = Pattern.Scan(old.Code, bytes);
-            var after = Pattern.Scan(updated.Code, bytes);
+            var after = Pattern.ScanCode(updated, bytes, out int targetHits);
             var previous = before.Select(old.Address).ToArray();
             var current = after.Select(updated.Address).ToArray();
             Match[] ranked = [];
@@ -54,7 +54,8 @@ internal static class Repair
                     }
                 }
             }
-            else if (before.Length != 1) reason = "baseline not unique";
+            else if (before.Length == 0) reason = "no baseline match";
+            else if (before.Length > 1) reason = "baseline not unique";
             else if (Array.BinarySearch(old.Entries, before[0]) < 0) reason = "unconfirmed baseline entry";
             else
             {
@@ -87,7 +88,7 @@ internal static class Repair
                         int position = candidates[i].Position;
                         string? verified;
                         if (after.Length == 1 && after[0] == position)
-                            verified = Pattern.UniqueAt(updated, position, bytes) ? pattern : null;
+                            verified = targetHits == 1 ? pattern : null;
                         else
                         {
                             if (after.Length == 1 || (ranked[0].Score == 1 && ranked[i].Score < 1)) continue;
@@ -100,6 +101,9 @@ internal static class Repair
                     }
                 }
             }
+            if (after.Length == 1 && targetHits > 1 && replacement == null &&
+                reason is null or "unconfirmed baseline entry" or "weak or ambiguous match")
+                reason = "target not unique";
             string status = reason != null ? "review" : replacement != null ? "proposed" : "unchanged";
             if (replacement != null) signatures[platform] = replacement;
             results.Add(new(name, status, previous, current, ranked, replacement, reason, evidence));

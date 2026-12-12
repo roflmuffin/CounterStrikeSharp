@@ -7,7 +7,7 @@ internal record Analysis(string Platform, string Baseline, string Target, List<F
 {
     public static readonly JsonSerializerOptions Format = new() { WriteIndented = true };
 
-    public static Analysis Run(string source, string target, JsonObject data, Hints hints, string output)
+    public static (Analysis Report, Server Updated) Run(string source, string target, JsonObject data, Hints hints, string output)
     {
         if (Path.Exists(output)) throw new IOException("Choose a new output directory.");
         var old = Server.Read(File.ReadAllBytes(source), hints);
@@ -20,12 +20,12 @@ internal record Analysis(string Platform, string Baseline, string Target, List<F
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, Format) + "\n");
         File.WriteAllText(Path.Combine(output, "gamedata.proposed.json"), data.ToJsonString(Format) + "\n");
-        return report;
+        return (report, updated);
     }
 
     public IEnumerable<Entry> Cases()
     {
-        foreach (var row in Findings.Where(f => f.Status != "unchanged"))
+        foreach (var row in Findings)
         {
             bool interior = row.Reason == "unconfirmed baseline entry";
             var before = row.Before.Take(4).Select(rva => new Site(rva, Interior: interior)).ToArray();
@@ -47,7 +47,7 @@ internal record Analysis(string Platform, string Baseline, string Target, List<F
             yield return new(row.Name, Platform, "Signature", row.Status, row.Reason, before, [.. after],
                              row.Before.Length > 4 || row.After.Length > 4, row.Replacement, row.Evidence);
         }
-        foreach (var slot in Slots.Where(s => s.Status != "unchanged"))
+        foreach (var slot in Slots)
         {
             Site[] before = slot.BeforeRva == null ? [] : [new(slot.BeforeRva, Slot: slot.Before)];
             var after = slot.Candidates?.Select(c => new Site(c.Rva, c.Similarity, c.Slot, c.Neighbors, c.Verified)).ToArray();
@@ -77,18 +77,51 @@ internal record Entry(string Name, string Platform, string Kind, string Status, 
                After is [{ Score: 1, Neighbors: >= 2 }, ..] && After[0].Slot == Before[0].Slot;
     }
 
-    public Entry Merge(JsonObject reference, JsonObject current)
+    public Entry Merge(JsonObject reference, JsonObject current, Server target)
     {
         string field = Kind == "Signature" ? "signatures" : "offsets";
         var entry = current[Name]?[field];
-        JsonNode? value = Kind == "Signature" ? JsonValue.Create(Replacement) : JsonValue.Create(After.FirstOrDefault()?.Slot);
-        if (Status == "proposed" && JsonNode.DeepEquals(entry?[Platform], value))
+        if (entry?[Platform] is not { } repository || Kind == "Signature" && (string?)entry["library"] != "server")
             return this with { Status = "unchanged" };
-        if (!JsonNode.DeepEquals(entry?[Platform], reference[Name]![field]![Platform]) ||
-            Kind == "Signature" && (string?)entry?["library"] != "server")
-            return this with { Status = "review", Reason = "repository value diverged from baseline" };
-        if (Status == "proposed") entry![Platform] = value;
+
+        JsonNode? value = Kind == "Signature" ? JsonValue.Create(Replacement) : JsonValue.Create(After.FirstOrDefault()?.Slot);
+        if (Status == "proposed" && JsonNode.DeepEquals(repository, value))
+            return this with { Status = "unchanged" };
+
+        if (Reason == "no baseline match" || !JsonNode.DeepEquals(repository, reference[Name]![field]![Platform]))
+            return CheckRepository(repository, target);
+        if (Status == "proposed") entry[Platform] = value;
         return this;
+    }
+
+    private Entry CheckRepository(JsonNode value, Server target)
+    {
+        Entry Unresolved(string reason) => this with { Status = "review", Reason = reason, Replacement = null };
+        Site? match;
+        if (Kind == "Signature")
+        {
+            if (value is not JsonValue signature || !signature.TryGetValue<string>(out var pattern))
+                return Unresolved("invalid repository signature");
+            try
+            {
+                var hits = Pattern.ScanCode(target, Pattern.Parse(pattern), out int total);
+                if (total != 1) return Unresolved($"repository value matches the target {total} times");
+                if (hits.Length == 0) return Unresolved("repository value matches outside the code section");
+                match = new(target.Address(hits[0]));
+            }
+            catch (InvalidDataException)
+            {
+                return Unresolved("invalid repository signature");
+            }
+        }
+        else
+        {
+            if (value is not JsonValue offset || !offset.TryGetValue<int>(out int slot))
+                return Unresolved("invalid repository slot");
+            match = After.FirstOrDefault(s => s.Slot == slot && (s.Verified || s is { Score: 1, Neighbors: >= 2 }));
+            if (match == null) return Unresolved("repository slot is not a trusted target candidate");
+        }
+        return new(Name, Platform, Kind, "manual", "repository value matches the target", [], [match]);
     }
 }
 
@@ -96,7 +129,25 @@ internal static class Sync
 {
     public const string Config = "configs/addons/counterstrikesharp/gamedata/gamedata.json";
 
-    public static int Update(string output, string? reference)
+    public static JsonObject Reference(JsonObject pinned, JsonObject current)
+    {
+        var reference = pinned.DeepClone().AsObject();
+        AddMissing(reference, current);
+        return reference;
+
+        static void AddMissing(JsonObject destination, JsonObject source)
+        {
+            foreach (var (key, value) in source)
+            {
+                if (destination[key] is JsonObject existing && value is JsonObject additions)
+                    AddMissing(existing, additions);
+                else if (destination[key] == null)
+                    destination[key] = value?.DeepClone();
+            }
+        }
+    }
+
+    public static int Update(string output, string? referencePath)
     {
         if (Path.Exists(output)) throw new IOException("Choose a new output directory.");
         var baseline = Manifest.Read("baseline.csv").Single();
@@ -104,7 +155,8 @@ internal static class Sync
         var hints = Hints.Read("SignatureLab/hints.json");
         string original = File.ReadAllText(Path.Combine("../..", Config));
         var current = JsonNode.Parse(original)!.AsObject();
-        var pinned = reference == null ? current.DeepClone().AsObject() : JsonNode.Parse(File.ReadAllText(reference))!.AsObject();
+        var pinned = referencePath == null ? current : JsonNode.Parse(File.ReadAllText(referencePath))!.AsObject();
+        var reference = Reference(pinned, current);
         Directory.CreateDirectory(output);
         Manifest.Write(Path.Combine(output, "manifests.csv"), target);
         var review = new Review(baseline[0].Build, target[0].Build, []);
@@ -115,11 +167,13 @@ internal static class Sync
             if (same) continue;
             var file = updated.Download();
             var platform = file.EndsWith(".dll") ? "windows" : "linux";
-            var report = Analysis.Run(source, file, pinned.DeepClone().AsObject(), hints, Path.Combine(output, platform));
+            var (report, server) = Analysis.Run(source, file, reference.DeepClone().AsObject(), hints, Path.Combine(output, platform));
             if (report.Platform != platform) throw new InvalidDataException("Unexpected server platform.");
-            var cases = report.Cases().Select(c => c.Merge(pinned, current)).Where(c => c.Status != "unchanged").ToArray();
-            Ghidra.Attach(source, report.Baseline, cases.SelectMany(c => c.Before).ToArray());
-            Ghidra.Attach(file, report.Target, cases.SelectMany(c => c.After).ToArray());
+            var cases = report.Cases().Select(c => c.Merge(reference, current, server))
+                              .Where(c => c.Status != "unchanged").ToArray();
+            var excerpts = cases.Where(c => c.Status != "manual");
+            Ghidra.Attach(source, report.Baseline, excerpts.SelectMany(c => c.Before).ToArray());
+            Ghidra.Attach(file, report.Target, excerpts.SelectMany(c => c.After).ToArray());
             review.Entries.AddRange(cases);
         }
         string proposal = review.Entries.Any(e => e.Status == "proposed") ? current.ToJsonString(Analysis.Format) + "\n" : original;
