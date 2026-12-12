@@ -35,7 +35,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         id: request
         env:
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
@@ -67,7 +67,7 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release -- -j2
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: smoke-native
           overwrite: true
@@ -86,7 +86,7 @@ jobs:
         with:
           ref: ${{ needs.authorize.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
       - name: Build API and native test plugin (no server secrets)
@@ -95,19 +95,19 @@ jobs:
           dotnet build managed/CounterStrikeSharp.Tests.Native/NativeTestsPlugin.csproj -c Release
       - name: Run managed unit tests too
         run: dotnet test managed/CounterStrikeSharp.API.Tests/CounterStrikeSharp.API.Tests.csproj -c Release --logger trx --results-directory TestResults/Unit
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: smoke-unit-results
           overwrite: true
           path: TestResults/Unit/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: smoke-api
           overwrite: true
           path: managed/CounterStrikeSharp.API/bin/Release/net10.0/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: smoke-plugin
           overwrite: true
@@ -134,7 +134,7 @@ jobs:
           persist-credentials: false
       # A failed-job rerun may reuse authorize's outputs, so recheck permissions
       # here before exposing secrets or touching the server.
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         env:
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         with:
@@ -148,15 +148,15 @@ jobs:
           deno-version: v2.x
       - name: Install deployment client
         run: sudo apt-get update && sudo apt-get install -y lftp
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: smoke-native
           path: payload/native/addons
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: smoke-api
           path: payload/api
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: smoke-plugin
           path: payload/plugin
@@ -184,7 +184,7 @@ jobs:
           chmod 600 ~/.ssh/known_hosts
           chmod +x eng/rcon
           deno run --allow-run --allow-read --allow-env --allow-net --allow-write eng/run-smoke-tests.ts payload TestResults/Smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: smoke-results
@@ -205,12 +205,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: smoke-results
           path: smoke-results
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         env:
           TESTED_SHA: ${{ needs.authorize.outputs.sha }}
           CHECK_ID: ${{ needs.authorize.outputs.check_id }}
