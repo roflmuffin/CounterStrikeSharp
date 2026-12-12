@@ -1,3 +1,56 @@
+## What's Changed in v1.0.381
+* fix: temporarily patch s2sdk ([060a16f](https://github.com/roflmuffin/CounterStrikeSharp/commit/060a16f34f12a9c8a669e41308aecfd3a45fec23))
+* fix: schema char array out of bounds write error by [@makadore](https://github.com/makadore) in [#1499](https://github.com/roflmuffin/CounterStrikeSharp/pull/1499) ([0485c76](https://github.com/roflmuffin/CounterStrikeSharp/commit/0485c767339134c7cac16af1efdb951b222bf59e))
+* fix: bound RunThink to player slots by [@makadore](https://github.com/makadore) in [#1495](https://github.com/roflmuffin/CounterStrikeSharp/pull/1495) ([35e3a65](https://github.com/roflmuffin/CounterStrikeSharp/commit/35e3a65065dbb0f727bc252be079c879ca44393f))
+* fix: restore nav mesh lookup on Windows by [@unicbm](https://github.com/unicbm) in [#1493](https://github.com/roflmuffin/CounterStrikeSharp/pull/1493) ([c1b3d1f](https://github.com/roflmuffin/CounterStrikeSharp/commit/c1b3d1f386933d9cd9d9cb736e126cc93731374e))
+
+## What's Changed in v1.0.380
+* fix: Game Update 1.41.9.7 ([2eb9a57](https://github.com/roflmuffin/CounterStrikeSharp/commit/2eb9a57d800b662e1d728188f7441fa0ede8bf57))
+* fix: format a native error message once, with a bound by [@makadore](https://github.com/makadore) in [#1485](https://github.com/roflmuffin/CounterStrikeSharp/pull/1485) ([1a23fef](https://github.com/roflmuffin/CounterStrikeSharp/commit/1a23fef2d479210a3517339fa8ab3bfb3e7ff67b))
+* fix: handle timer removal during callbacks by [@makadore](https://github.com/makadore) in [#1484](https://github.com/roflmuffin/CounterStrikeSharp/pull/1484) ([19db7bb](https://github.com/roflmuffin/CounterStrikeSharp/commit/19db7bbd7a5ef7a8ca7465576c28d2980d42c20c))
+* chore: update server sync script ([e87249e](https://github.com/roflmuffin/CounterStrikeSharp/commit/e87249eec33d6227113e8177291e1fad4582bff0))
+* feat: cache the game rules entity behind Utilities.GetGameRules by [@makadore](https://github.com/makadore) in [#1477](https://github.com/roflmuffin/CounterStrikeSharp/pull/1477) ([d0d812b](https://github.com/roflmuffin/CounterStrikeSharp/commit/d0d812b23160fd684f32915e57c5d4d253779054))
+* fix: key memory function caches by argument and return types by [@adammyllykoski](https://github.com/adammyllykoski) in [#1476](https://github.com/roflmuffin/CounterStrikeSharp/pull/1476) ([b517fb2](https://github.com/roflmuffin/CounterStrikeSharp/commit/b517fb2b7dd0a3658aab211ab6eae44dba4f76b1))
+
+## What's Changed in v1.0.379
+* chore: Update Schema Definitions to 1.41.9.3 in [#1471](https://github.com/roflmuffin/CounterStrikeSharp/pull/1471) ([5cbbd91](https://github.com/roflmuffin/CounterStrikeSharp/commit/5cbbd91347cee9f1aa009809a5b6fafbd92c4d22))
+* fix: do not persist failed entity list lookup by [@makadore](https://github.com/makadore) in [#1475](https://github.com/roflmuffin/CounterStrikeSharp/pull/1475) ([57a2b06](https://github.com/roflmuffin/CounterStrikeSharp/commit/57a2b06afafccffceb4a4828190b8bc7d7b89c85))
+* chore: update game events after 1.41.9.2 ([34c633f](https://github.com/roflmuffin/CounterStrikeSharp/commit/34c633f15887795d00de10ce1f6539e7367d5e56))
+* chore: fix line endings in schema generator ([d2b99dc](https://github.com/roflmuffin/CounterStrikeSharp/commit/d2b99dc16803494c641996bb11439b4fabe649d0))
+* fix: stale schema networked flags when accessed early by [@makadore](https://github.com/makadore) in [#1473](https://github.com/roflmuffin/CounterStrikeSharp/pull/1473) ([d8f6a3e](https://github.com/roflmuffin/CounterStrikeSharp/commit/d8f6a3ecd172b88fae592a5021eea52091090755))
+* docs: add real ConVar example doc ([cf237b3](https://github.com/roflmuffin/CounterStrikeSharp/commit/cf237b32a061fdb47b5e792fda6d39dd872abd0f))
+* feat: add Convar<T> for real convar creation/deletion/access in [#935](https://github.com/roflmuffin/CounterStrikeSharp/pull/935) ([4f90d52](https://github.com/roflmuffin/CounterStrikeSharp/commit/4f90d520a21a2d7d8ca41e504492384f52f8e70c))
+
+## New Contributors
+* [@makadore](https://github.com/makadore) made their first contribution in [#1475](https://github.com/roflmuffin/CounterStrikeSharp/pull/1475)
+
+## What's Changed in v1.0.378
+* chore: Update Schema Definitions to 1.41.9.2 in [#1447](https://github.com/roflmuffin/CounterStrikeSharp/pull/1447) ([86d3f07](https://github.com/roflmuffin/CounterStrikeSharp/commit/86d3f07a22c312b6462facf22f252769041e8812))
+* fix: Game Update 1.41.9.2 in [#1470](https://github.com/roflmuffin/CounterStrikeSharp/pull/1470) ([5465e2a](https://github.com/roflmuffin/CounterStrikeSharp/commit/5465e2aad8bb288e4214167b8fb664a35a841bd2))
+
+## What's Changed in v1.0.377
+* fix: Update Linux signature for CBaseTrigger_StartTouch ([c67396f](https://github.com/roflmuffin/CounterStrikeSharp/commit/c67396fa5d99a5c877e738e0ac8c062e3d0593d7))
+
+## What's Changed in v1.0.376
+* fix: set m_bIsSet when updating a custom hud dialog variable by [@dvernoff](https://github.com/dvernoff) in [#1434](https://github.com/roflmuffin/CounterStrikeSharp/pull/1434) ([ffe84cf](https://github.com/roflmuffin/CounterStrikeSharp/commit/ffe84cfc1db478cb53fb83c17252c51a30bb6ed1))
+* fix: correct Windows IsPlayerPawn offset by [@unicbm](https://github.com/unicbm) in [#1445](https://github.com/roflmuffin/CounterStrikeSharp/pull/1445) ([6d22cb5](https://github.com/roflmuffin/CounterStrikeSharp/commit/6d22cb54dc27f7cad1c5137474e5e9cdde73efbe))
+* fix: share one writer for the combined logger by [@Mesharsky](https://github.com/Mesharsky) in [#1444](https://github.com/roflmuffin/CounterStrikeSharp/pull/1444) ([3aad8fc](https://github.com/roflmuffin/CounterStrikeSharp/commit/3aad8fc17503932da7bf9b43063b6303b8718db8))
+* fix: pass all four flags to CBasePlayerController::SetPawn by [@adammyllykoski](https://github.com/adammyllykoski) in [#1443](https://github.com/roflmuffin/CounterStrikeSharp/pull/1443) ([bc1efad](https://github.com/roflmuffin/CounterStrikeSharp/commit/bc1efad5e3212aad9999f9ce97baa469550e94d3))
+* chore: Update Schema Definitions to 1.41.8.4 in [#1437](https://github.com/roflmuffin/CounterStrikeSharp/pull/1437) ([d90b041](https://github.com/roflmuffin/CounterStrikeSharp/commit/d90b04173334989393037c2bc4cd3a788cfae9b3))
+
+## New Contributors
+* [@dvernoff](https://github.com/dvernoff) made their first contribution in [#1434](https://github.com/roflmuffin/CounterStrikeSharp/pull/1434)
+* [@adammyllykoski](https://github.com/adammyllykoski) made their first contribution in [#1443](https://github.com/roflmuffin/CounterStrikeSharp/pull/1443)
+
+## What's Changed in v1.0.375
+* fix: for update 1.41.8.2 in [#1433](https://github.com/roflmuffin/CounterStrikeSharp/pull/1433) ([2f98498](https://github.com/roflmuffin/CounterStrikeSharp/commit/2f984988bbf89aff817b4d736534faa41306c086))
+* fix: update Windows PostThink signature by [@unicbm](https://github.com/unicbm) in [#1438](https://github.com/roflmuffin/CounterStrikeSharp/pull/1438) ([bd1d936](https://github.com/roflmuffin/CounterStrikeSharp/commit/bd1d9365cb41d50d6c5d6048fbe123e1ac663110))
+* chore: Update Schema Definitions to 1.41.8.2 in [#1404](https://github.com/roflmuffin/CounterStrikeSharp/pull/1404) ([505e466](https://github.com/roflmuffin/CounterStrikeSharp/commit/505e466a08dbf0d252c493afde594cf2c15acf2d))
+* feat: implement KHook in [#1418](https://github.com/roflmuffin/CounterStrikeSharp/pull/1418) ([a55cb8b](https://github.com/roflmuffin/CounterStrikeSharp/commit/a55cb8bca4e27dbbda9cab6909c61e3251d8d11f))
+
+## New Contributors
+* [@unicbm](https://github.com/unicbm) made their first contribution in [#1438](https://github.com/roflmuffin/CounterStrikeSharp/pull/1438)
+
 ## What's Changed in v1.0.374
 * feat: Add `CustomHudLayout` api by [@qstage](https://github.com/qstage) in [#1410](https://github.com/roflmuffin/CounterStrikeSharp/pull/1410) ([338b22c](https://github.com/roflmuffin/CounterStrikeSharp/commit/338b22c1f3fd4f59d2872f7aa422a8a6ae939f37))
 * Fix DropActivePlayerWeapon passing uninitialized vecDropMomentum by [@Umbre11as](https://github.com/Umbre11as) in [#1407](https://github.com/roflmuffin/CounterStrikeSharp/pull/1407) ([2836093](https://github.com/roflmuffin/CounterStrikeSharp/commit/28360939d676101ae544eb7fc954fa46131e27da))
@@ -1035,14 +1088,14 @@
 * Merge branch 'FixSteamIdOnWindowsServer' into main ([98b2b01](https://github.com/roflmuffin/CounterStrikeSharp/commit/98b2b01992ce99054a5aac6dc5f2bafe818f2792))
 * tests: update tests, throw out of range exception <= 0 ([a537be8](https://github.com/roflmuffin/CounterStrikeSharp/commit/a537be89e41e05a6e76b0aefc31d5212b248eb0c))
 * Merge remote-tracking branch 'origin/main' into FixSteamIdOnWindowsServer in [#185](https://github.com/roflmuffin/CounterStrikeSharp/pull/185) ([c07d5d2](https://github.com/roflmuffin/CounterStrikeSharp/commit/c07d5d2aa95ffddbb12e3f6869daab1a6bd66262))
-
-## What's Changed in v1.0.114
-* feat: add basic tests project with SteamID tests in [#186](https://github.com/roflmuffin/CounterStrikeSharp/pull/186) ([1cc9555](https://github.com/roflmuffin/CounterStrikeSharp/commit/1cc95555feda6c6e4a1e7285a7288a2ff775defb))
-* chore: bump hl2sdk version ([378c28d](https://github.com/roflmuffin/CounterStrikeSharp/commit/378c28dfd0b235cdf14acecdd9ced0b8763a0500))
 * Fix SteamId on Windows Server #182 by [@TheR00st3r](https://github.com/TheR00st3r) ([c7343c3](https://github.com/roflmuffin/CounterStrikeSharp/commit/c7343c3b7a511ecaefac181ab0c9d6f273ac630e))
 
 ## New Contributors
 * [@TheR00st3r](https://github.com/TheR00st3r) made their first contribution
+
+## What's Changed in v1.0.114
+* feat: add basic tests project with SteamID tests in [#186](https://github.com/roflmuffin/CounterStrikeSharp/pull/186) ([1cc9555](https://github.com/roflmuffin/CounterStrikeSharp/commit/1cc95555feda6c6e4a1e7285a7288a2ff775defb))
+* chore: bump hl2sdk version ([378c28d](https://github.com/roflmuffin/CounterStrikeSharp/commit/378c28dfd0b235cdf14acecdd9ced0b8763a0500))
 
 ## What's Changed in v1.0.112
 * Add VData Access in [#181](https://github.com/roflmuffin/CounterStrikeSharp/pull/181) ([62f6b09](https://github.com/roflmuffin/CounterStrikeSharp/commit/62f6b09f50aff80007f5496c0383aa59faf687c4))
@@ -1146,9 +1199,6 @@
 ## What's Changed in v1.0.82
 * feat: Add Schema Size Native ([911084e](https://github.com/roflmuffin/CounterStrikeSharp/commit/911084e71ecb51fcb51687ef4815827939f96d58))
 * Merge remote-tracking branch 'origin/main' into feature/add-schema-class-size ([5b99206](https://github.com/roflmuffin/CounterStrikeSharp/commit/5b9920656827bd5b0e7d1c1ab5ecd42088beaf3f))
-
-## What's Changed in v1.0.81
-* Entity Handle Overhaul in [#142](https://github.com/roflmuffin/CounterStrikeSharp/pull/142) ([9bcd0f7](https://github.com/roflmuffin/CounterStrikeSharp/commit/9bcd0f7e9214dc71fe93d86fc847c559906875d3))
 * Merge branch 'feature/entity-handle-overhaul' into feature/add-schema-class-size ([4bfdf28](https://github.com/roflmuffin/CounterStrikeSharp/commit/4bfdf28beb2f91f079469eb4f377846ba864cb2d))
 * chore: update test plugin version ([11c6486](https://github.com/roflmuffin/CounterStrikeSharp/commit/11c6486ec59fdabc8e17e07e0341292bae51b2c9))
 * fix: bad style ([ee69560](https://github.com/roflmuffin/CounterStrikeSharp/commit/ee69560a66a94deae63e3d40e9968a79eff388c0))
@@ -1156,6 +1206,16 @@
 * feat: add schema class size native, cast native objects to input argument ([c4740d1](https://github.com/roflmuffin/CounterStrikeSharp/commit/c4740d1cc9d64fe50932300cfbe66cff24406153))
 * feat: add `Slot` to player controller ([7e92f17](https://github.com/roflmuffin/CounterStrikeSharp/commit/7e92f178fd4cc051f8037e1cf5afd17f11cbe4dd))
 * Merge branch 'main' into feature/entity-handle-overhaul ([107ca08](https://github.com/roflmuffin/CounterStrikeSharp/commit/107ca081324d4d90752656ae809c7fac06820c9b))
+* feat: remove native call from native entity instantiation ([3d59a05](https://github.com/roflmuffin/CounterStrikeSharp/commit/3d59a05de831b07c1ef753f1d3ffd7442371313a))
+* feat: add `GetAllEntities` method, update implementation ([77b7040](https://github.com/roflmuffin/CounterStrikeSharp/commit/77b7040d6c35b97c5c9b678a88f366bf4259c140))
+* feat: move entity system into managed code for perf ([75de973](https://github.com/roflmuffin/CounterStrikeSharp/commit/75de9732ef9b8852ef418fbe2a2597e448f0b8cb))
+* feat: update test plugin ([7c7f52a](https://github.com/roflmuffin/CounterStrikeSharp/commit/7c7f52a2196f5856362602c345b58c711c679a1e))
+* feat: add `EntityIndex` back to api compat, mark as obsolete ([cd593fb](https://github.com/roflmuffin/CounterStrikeSharp/commit/cd593fb238030178dad895e550a685052b290876))
+* fix: remove expensive calls in bullet impact event ([c5cc65b](https://github.com/roflmuffin/CounterStrikeSharp/commit/c5cc65be481a69d22f953d5ee0d0f5262366a45e))
+* feat: add `NativeEntity` class ([59928bb](https://github.com/roflmuffin/CounterStrikeSharp/commit/59928bbcc55f4a71ec080636613e14ab58539f45))
+
+## What's Changed in v1.0.81
+* Entity Handle Overhaul in [#142](https://github.com/roflmuffin/CounterStrikeSharp/pull/142) ([9bcd0f7](https://github.com/roflmuffin/CounterStrikeSharp/commit/9bcd0f7e9214dc71fe93d86fc847c559906875d3))
 
 ## What's Changed in v1.0.80
 * feat: wrap `ExecuteClientCommand` and add sound example ([8cda8d9](https://github.com/roflmuffin/CounterStrikeSharp/commit/8cda8d9a500692a9656846aef58449c3e0ceb1a5))
@@ -1165,13 +1225,6 @@
 
 ## What's Changed in v1.0.78
 * fix: wildcard bytes for signatures (resolves #123 and related issues) by [@KillStr3aK](https://github.com/KillStr3aK) in [#148](https://github.com/roflmuffin/CounterStrikeSharp/pull/148) ([e12a7cb](https://github.com/roflmuffin/CounterStrikeSharp/commit/e12a7cb17ad610e7611c3ab10f52c451eabbdbef))
-* feat: remove native call from native entity instantiation ([3d59a05](https://github.com/roflmuffin/CounterStrikeSharp/commit/3d59a05de831b07c1ef753f1d3ffd7442371313a))
-* feat: add `GetAllEntities` method, update implementation ([77b7040](https://github.com/roflmuffin/CounterStrikeSharp/commit/77b7040d6c35b97c5c9b678a88f366bf4259c140))
-* feat: move entity system into managed code for perf ([75de973](https://github.com/roflmuffin/CounterStrikeSharp/commit/75de9732ef9b8852ef418fbe2a2597e448f0b8cb))
-* feat: update test plugin ([7c7f52a](https://github.com/roflmuffin/CounterStrikeSharp/commit/7c7f52a2196f5856362602c345b58c711c679a1e))
-* feat: add `EntityIndex` back to api compat, mark as obsolete ([cd593fb](https://github.com/roflmuffin/CounterStrikeSharp/commit/cd593fb238030178dad895e550a685052b290876))
-* fix: remove expensive calls in bullet impact event ([c5cc65b](https://github.com/roflmuffin/CounterStrikeSharp/commit/c5cc65be481a69d22f953d5ee0d0f5262366a45e))
-* feat: add `NativeEntity` class ([59928bb](https://github.com/roflmuffin/CounterStrikeSharp/commit/59928bbcc55f4a71ec080636613e14ab58539f45))
 
 ## What's Changed in v1.0.77
 * fix: bugs in config manager & plugin load, fixes #138 ([319b116](https://github.com/roflmuffin/CounterStrikeSharp/commit/319b116c5fcc364305c1db60c9a3d73fcf02985d))
@@ -1341,10 +1394,10 @@
 ## What's Changed in v1.0.23
 * ci: add package write permission ([4b432e9](https://github.com/roflmuffin/CounterStrikeSharp/commit/4b432e9efc058c3f9ed8b38b3e0f7c8561190732))
 * Merge remote-tracking branch 'origin/main' into main ([22bbf83](https://github.com/roflmuffin/CounterStrikeSharp/commit/22bbf835c7ae019cfa5a5d8fd66796dd08c2e42e))
+* ci: try publishing nuget package ([092a607](https://github.com/roflmuffin/CounterStrikeSharp/commit/092a6077c3e6d8424cdefd0467a9d273e0df0a97))
 
 ## What's Changed in v1.0.22
 * Update README.md by [@pedrotski](https://github.com/pedrotski) in [#37](https://github.com/roflmuffin/CounterStrikeSharp/pull/37) ([4430060](https://github.com/roflmuffin/CounterStrikeSharp/commit/4430060efdf4c59aee36e2ece0b4e0ce247a7c04))
-* ci: try publishing nuget package ([092a607](https://github.com/roflmuffin/CounterStrikeSharp/commit/092a6077c3e6d8424cdefd0467a9d273e0df0a97))
 * fix: prevent server crash on duplicate command registration, fixes #51 ([77ea6fd](https://github.com/roflmuffin/CounterStrikeSharp/commit/77ea6fd80d11033343d981cfad7f27dffd50e8ad))
 
 ## New Contributors
@@ -1366,10 +1419,10 @@
 
 ## What's Changed in v1.0.16
 * Merge branch 'main' of github.com:roflmuffin/CounterStrikeSharp into main ([d4a2ae6](https://github.com/roflmuffin/CounterStrikeSharp/commit/d4a2ae68e10b27286d926a9a9edfa9f8780dcf1c))
+* chore: simplify auto-copy `configs` folder ([82c92f5](https://github.com/roflmuffin/CounterStrikeSharp/commit/82c92f555b0f5afaf65d05ea7bbd438d633c1e58))
 
 ## What's Changed in v1.0.15
 * feat: Add Current API Version to css console command by [@switz](https://github.com/switz) in [#47](https://github.com/roflmuffin/CounterStrikeSharp/pull/47) ([19a0923](https://github.com/roflmuffin/CounterStrikeSharp/commit/19a0923559189ff5114f49c90e96355001b4e43c))
-* chore: simplify auto-copy `configs` folder ([82c92f5](https://github.com/roflmuffin/CounterStrikeSharp/commit/82c92f555b0f5afaf65d05ea7bbd438d633c1e58))
 
 ## New Contributors
 * [@switz](https://github.com/switz) made their first contribution in [#47](https://github.com/roflmuffin/CounterStrikeSharp/pull/47)

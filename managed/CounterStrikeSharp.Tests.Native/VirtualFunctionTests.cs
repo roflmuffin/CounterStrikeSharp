@@ -29,6 +29,7 @@ public class VirtualFunctionTests
 
             // Verify hook
             await WaitOneFrame();
+            await WaitOneFrame();
             mock.Verify(s => s(), Times.AtLeastOnce);
         }
         finally
@@ -37,6 +38,7 @@ public class VirtualFunctionTests
             mock.Reset();
 
             // Verify unhook
+            await WaitOneFrame();
             await WaitOneFrame();
             mock.Verify(s => s(), Times.Never);
         }
@@ -68,5 +70,31 @@ public class VirtualFunctionTests
             VirtualFunctions.CCSPlayerPawnBase_PostThinkFunc.Unhook(preHookHandler, HookMode.Pre);
             VirtualFunctions.CCSPlayerPawnBase_PostThinkFunc.Unhook(postHookHandler, HookMode.Post);
         }
+    }
+
+    [Fact]
+    public void MemoryFunction_SameSignatureDifferentArguments_CreatesSeparateFunctions()
+    {
+#pragma warning disable CS0618
+        var twoFlags = VirtualFunctions.CBasePlayerController_SetPawnFunc;
+#pragma warning restore CS0618
+        var fourFlags = VirtualFunctions.CBasePlayerController_SetPawnFullFunc;
+        var fourFlagsAgain =
+            new MemoryFunctionVoid<CBasePlayerController, CBasePlayerPawn, bool, bool, bool, bool>(
+                GameData.GetSignature("CBasePlayerController_SetPawn"));
+
+        Assert.NotEqual(IntPtr.Zero, twoFlags.Handle);
+        Assert.NotEqual(twoFlags.Handle, fourFlags.Handle);
+        Assert.Equal(fourFlags.Handle, fourFlagsAgain.Handle);
+    }
+
+    [Fact]
+    public void VTable_WithBinaryPath_FindsTable()
+    {
+        var vtable = new VTable("CCSGameRules");
+        var vtableWithBinaryPath = new VTable("CCSGameRules", Addresses.ServerPath);
+
+        Assert.NotEqual(IntPtr.Zero, vtable.Handle);
+        Assert.Equal(vtable.Handle, vtableWithBinaryPath.Handle);
     }
 }

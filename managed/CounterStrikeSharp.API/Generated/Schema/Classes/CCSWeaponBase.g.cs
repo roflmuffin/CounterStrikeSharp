@@ -118,6 +118,10 @@ public partial class CCSWeaponBase : CBasePlayerWeapon
 	[SchemaMember("CCSWeaponBase", "m_nDeployTick")]
 	public ref Int32 DeployTick => ref Schema.GetRef<Int32>(this.Handle, "CCSWeaponBase", "m_nDeployTick");
 
+	// m_flAttackHoldStartTime
+	[SchemaMember("CCSWeaponBase", "m_flAttackHoldStartTime")]
+	public ref float AttackHoldStartTime => ref Schema.GetRef<float>(this.Handle, "CCSWeaponBase", "m_flAttackHoldStartTime");
+
 	// m_flDroppedAtTime
 	[SchemaMember("CCSWeaponBase", "m_flDroppedAtTime")]
 	public ref float DroppedAtTime => ref Schema.GetRef<float>(this.Handle, "CCSWeaponBase", "m_flDroppedAtTime");
@@ -133,6 +137,26 @@ public partial class CCSWeaponBase : CBasePlayerWeapon
 	// m_flTimeSilencerSwitchComplete
 	[SchemaMember("CCSWeaponBase", "m_flTimeSilencerSwitchComplete")]
 	public ref float TimeSilencerSwitchComplete => ref Schema.GetRef<float>(this.Handle, "CCSWeaponBase", "m_flTimeSilencerSwitchComplete");
+
+	// m_bIsInStealthReload
+	[SchemaMember("CCSWeaponBase", "m_bIsInStealthReload")]
+	public ref bool IsInStealthReload => ref Schema.GetRef<bool>(this.Handle, "CCSWeaponBase", "m_bIsInStealthReload");
+
+	// m_bInSilentReloadSection
+	[SchemaMember("CCSWeaponBase", "m_bInSilentReloadSection")]
+	public ref bool InSilentReloadSection => ref Schema.GetRef<bool>(this.Handle, "CCSWeaponBase", "m_bInSilentReloadSection");
+
+	// m_bSilentReloadStatPending
+	[SchemaMember("CCSWeaponBase", "m_bSilentReloadStatPending")]
+	public ref bool SilentReloadStatPending => ref Schema.GetRef<bool>(this.Handle, "CCSWeaponBase", "m_bSilentReloadStatPending");
+
+	// m_flStealthReloadHoldStartTime
+	[SchemaMember("CCSWeaponBase", "m_flStealthReloadHoldStartTime")]
+	public ref float StealthReloadHoldStartTime => ref Schema.GetRef<float>(this.Handle, "CCSWeaponBase", "m_flStealthReloadHoldStartTime");
+
+	// m_bReloadHeldSinceStart
+	[SchemaMember("CCSWeaponBase", "m_bReloadHeldSinceStart")]
+	public ref bool ReloadHeldSinceStart => ref Schema.GetRef<bool>(this.Handle, "CCSWeaponBase", "m_bReloadHeldSinceStart");
 
 	// m_flWeaponActionPlaybackRate
 	[SchemaMember("CCSWeaponBase", "m_flWeaponActionPlaybackRate")]

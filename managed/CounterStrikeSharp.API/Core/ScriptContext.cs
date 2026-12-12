@@ -27,10 +27,12 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
+using System.Threading;
 using CounterStrikeSharp.API.Modules.Utils;
 using FastGenericNew;
 
@@ -82,7 +84,7 @@ namespace CounterStrikeSharp.API.Core
             m_extContext = *context;
         }
 
-        private readonly ConcurrentQueue<IntPtr> ms_finalizers = new ConcurrentQueue<IntPtr>();
+        private ConcurrentQueue<IntPtr>? ms_finalizers;
 
         private readonly object ms_lock = new object();
 
@@ -340,7 +342,7 @@ namespace CounterStrikeSharp.API.Core
             int written = Encoding.UTF8.GetBytes(str, dest);
             dest[written] = 0;
 
-            ms_finalizers.Enqueue(ptr);
+            LazyInitializer.EnsureInitialized(ref ms_finalizers, static () => new ConcurrentQueue<IntPtr>()).Enqueue(ptr);
 
             *(IntPtr*)(&cxt->functionData[8 * cxt->numArguments]) = ptr;
             cxt->numArguments++;
@@ -362,7 +364,7 @@ namespace CounterStrikeSharp.API.Core
             int written = Encoding.UTF8.GetBytes(str, dest);
             dest[written] = 0;
 
-            ms_finalizers.Enqueue(ptr);
+            LazyInitializer.EnsureInitialized(ref ms_finalizers, static () => new ConcurrentQueue<IntPtr>()).Enqueue(ptr);
             *(IntPtr*)(&cxt->result[8]) = ptr;
         }
 
@@ -432,6 +434,20 @@ namespace CounterStrikeSharp.API.Core
             return GetResult(type, &context->result[0]);
         }
 
+        private static readonly ConditionalWeakTable<Type, Func<IntPtr, object>> NativeObjectFactories = new();
+
+        private static Func<IntPtr, object> CreateNativeObjectFactory(Type type)
+        {
+            var constructor = type.IsAbstract ? null : type.GetConstructor(new[] { typeof(IntPtr) });
+            if (constructor == null)
+            {
+                return pointer => Activator.CreateInstance(type, pointer)!;
+            }
+
+            var invoker = ConstructorInvoker.Create(constructor);
+            return pointer => invoker.Invoke(pointer);
+        }
+
         [SecurityCritical]
         internal unsafe object GetResult(Type type, byte* ptr)
         {
@@ -449,8 +465,7 @@ namespace CounterStrikeSharp.API.Core
 
             if (typeof(NativeObject).IsAssignableFrom(type))
             {
-                var pointer = (IntPtr)GetResult(typeof(IntPtr), ptr);
-                return Activator.CreateInstance(type, pointer);
+                return NativeObjectFactories.GetValue(type, CreateNativeObjectFactory)(*(IntPtr*)ptr);
             }
 
             if (type == typeof(Color))
@@ -557,7 +572,7 @@ namespace CounterStrikeSharp.API.Core
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void GlobalCleanUp()
         {
-            if (!ms_finalizers.IsEmpty)
+            if (ms_finalizers is { IsEmpty: false })
             {
                 GlobalCleanUpSlow();
             }
@@ -568,7 +583,7 @@ namespace CounterStrikeSharp.API.Core
         {
             lock (ms_lock)
             {
-                while (ms_finalizers.TryDequeue(out var ptr))
+                while (ms_finalizers!.TryDequeue(out var ptr))
                 {
                     Marshal.FreeHGlobal(ptr);
                 }

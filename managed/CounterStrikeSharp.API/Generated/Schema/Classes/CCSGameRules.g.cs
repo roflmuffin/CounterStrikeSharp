@@ -282,6 +282,10 @@ public partial class CCSGameRules : CTeamplayRules
 	[SchemaMember("CCSGameRules", "m_TeamRespawnWaveTimes")]
 	public Span<float> TeamRespawnWaveTimes => Schema.GetFixedArray<float>(this.Handle, "CCSGameRules", "m_TeamRespawnWaveTimes", 32);
 
+	// m_nActiveMutators
+	[SchemaMember("CCSGameRules", "m_nActiveMutators")]
+	public ref Int32 ActiveMutators => ref Schema.GetRef<Int32>(this.Handle, "CCSGameRules", "m_nActiveMutators");
+
 	// m_flNextRespawnWave
 	[SchemaMember("CCSGameRules", "m_flNextRespawnWave")]
 	public Span<float> NextRespawnWave => Schema.GetFixedArray<float>(this.Handle, "CCSGameRules", "m_flNextRespawnWave", 32);
@@ -437,6 +441,10 @@ public partial class CCSGameRules : CTeamplayRules
 	// m_numSpectatorsCountMaxLnk
 	[SchemaMember("CCSGameRules", "m_numSpectatorsCountMaxLnk")]
 	public ref UInt32 NumSpectatorsCountMaxLnk => ref Schema.GetRef<UInt32>(this.Handle, "CCSGameRules", "m_numSpectatorsCountMaxLnk");
+
+	// m_bQueuedMatchmakingReportedRoundStatsPendingSend
+	[SchemaMember("CCSGameRules", "m_bQueuedMatchmakingReportedRoundStatsPendingSend")]
+	public ref bool QueuedMatchmakingReportedRoundStatsPendingSend => ref Schema.GetRef<bool>(this.Handle, "CCSGameRules", "m_bQueuedMatchmakingReportedRoundStatsPendingSend");
 
 	// m_nCTsAliveAtFreezetimeEnd
 	[SchemaMember("CCSGameRules", "m_nCTsAliveAtFreezetimeEnd")]
