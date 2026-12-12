@@ -16,6 +16,7 @@
 
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
+using CounterStrikeSharp.API.Core.Plugin;
 using CounterStrikeSharp.API.Modules.Memory;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
@@ -57,6 +58,11 @@ namespace CounterStrikeSharp.API
                 }
                 catch (Exception e)
                 {
+                    if (e is PluginTerminationException)
+                    {
+                        continue;
+                    }
+
                     Application.Instance.Logger.LogError(e, "Error invoking callback");
                 }
             }
@@ -183,7 +189,7 @@ namespace CounterStrikeSharp.API
         /// </summary>
         public static void NextFrame(Action task)
         {
-            NextFrameAsync(task);
+            _onTickTaskQueue.Enqueue(task);
         }
 
         /// <summary>
@@ -241,7 +247,7 @@ namespace CounterStrikeSharp.API
         /// <param name="task"></param>
         public static void NextWorldUpdate(Action task)
         {
-            NextWorldUpdateAsync(task);
+            _onWorldUpdateTaskQueue.Enqueue(task);
         }
 
         public static void PrintToChatAll(string message)
