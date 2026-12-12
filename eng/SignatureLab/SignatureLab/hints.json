@@ -15,9 +15,19 @@
   },
   "globals": {
     "windows": {
+      "IGameSystem_InitAllSystems_pFirst": {
+        "nearString": "IGameSystem::InitAllSystems",
+        "loadAndTestAfterString": true
+      },
       "CCSNavArea_IsValidNavMesh": {
         "vtable": "CSource2Server",
         "nearString": "Validating navmesh\n"
+      }
+    },
+    "linux": {
+      "IGameSystem_InitAllSystems_pFirst": {
+        "nearString": "InitAllSystems",
+        "loadAndTestAfterString": true
       }
     }
   }

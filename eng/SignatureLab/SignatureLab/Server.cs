@@ -6,6 +6,8 @@ namespace SignatureLab;
 
 internal record Server(string Platform, string Sha256, int Rva, byte[] Code, int[] Entries)
 {
+    public byte[] Image { get; init; } = Code;
+    public int CodeOffset { get; init; }
     public Dictionary<string, int[]> Tables { get; } = [];
     public List<(ulong Rva, ReadOnlyMemory<byte> Data)> Constants { get; } = [];
     public List<(ulong Rva, ulong Size)> Writable { get; } = [];
@@ -86,7 +88,8 @@ internal record Server(string Platform, string Sha256, int Rva, byte[] Code, int
                 entries.Add((int)(address - start));
         }
         var server = new Server(linux ? "linux" : "windows", Convert.ToHexStringLower(SHA256.HashData(file)),
-                                rva, code, entries.Order().ToArray());
+                                rva, code, entries.Order().ToArray())
+        { Image = file, CodeOffset = offset };
         server.Constants.AddRange(constants);
         server.Writable.AddRange(writable);
         if (hints != null)

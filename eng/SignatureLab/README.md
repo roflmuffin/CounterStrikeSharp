@@ -48,9 +48,11 @@ dotnet "$lab" replay reports/another-replay
 
 ## Matching and hints
 
-A previously unique pattern may match multiple functions after an update. The matcher ranks functions by shared sequences of three instructions, weighting uncommon sequences more heavily. A local replacement requires a clear winner in both directions and a unique pattern with variable bytes masked.
+A previously unique pattern may match multiple functions after an update. The matcher ranks functions by shared sequences of three instructions, weighting uncommon sequences more heavily. A local replacement requires a clear winner in both directions. Every proposed signature, including each candidate eligible for model selection, must match exactly once in the full target binary at the intended instruction. If a masked pattern still matches elsewhere, the matcher tries longer instruction prefixes or leaves the entry for review.
 
 For virtual methods, the matcher locates primary vtables through runtime type information and compares the body and up to three neighbors on each side. For example, `CCSPlayerController_Respawn` moved from slot 270 to 274 on Windows and 272 to 276 on Linux between builds 25218825 and 26798866. Slots are zero-based. Data field offsets stay untouched.
+
+Duplicate method bodies can confirm an unchanged slot only when the instruction fingerprints are identical, all six neighbors match and both directions clearly select that slot. A moved duplicate stays unresolved.
 
 [Hints](SignatureLab/hints.json) map gamedata names to classes and optional platform-specific evidence. For example, a consumer reading a global pointer can specify a nearby string and an optional class.
 
@@ -59,10 +61,13 @@ For virtual methods, the matcher locates primary vtables through runtime type in
     "vtables": { "Cache_Clear": "Cache" },
     "globals": {
         "linux": {
-            "Cache_Instance": { "nearString": "Cache full", "vtable": "Cache" }
+            "Cache_Instance": { "nearString": "Cache full", "vtable": "Cache" },
+            "Cache_First": { "nearString": "Read cache", "loadAndTestAfterString": true }
         }
     }
 }
 ```
 
-For globals, the first instruction must use RIP-relative addressing. The matcher preserves the operand layout, requires two references to the same writable pointer and a reference to the exact string within 96 bytes. If a class is given, exactly one slot must reference the pointer. Both builds must satisfy the rule. Use this only for pointer consumers because the site can be inside a method.
+For globals, the first instruction must use RIP-relative addressing. By default the matcher requires two references to the same writable pointer and a reference to the exact string within 96 bytes. With `loadAndTestAfterString`, it looks up to 128 bytes after the string reference for a writable pointer load immediately followed by a null check of the same register. The register can change across builds. If an existing pattern matches multiple times, the matcher may extend that pattern while preserving all its fixed bytes.
+
+Both builds must yield a single site. If a class is given, exactly one slot must reference the pointer. Use these rules only for pointer consumers because the site can be inside a method.

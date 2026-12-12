@@ -28,10 +28,13 @@ internal static class Slots
             var ranked = Rank(left, slot, right);
             var match = ranked[0];
             var back = Rank(right, match.Slot, left);
-            string? reason = left.Count(x => x.SetEquals(left[slot])) > 1 ||
-                             right.Count(x => x.SetEquals(right[match.Slot])) > 1 ? "duplicate method body" :
-                !Strong(ranked) ? "weak or ambiguous slot" :
+            bool duplicate = left.Count(x => x.SetEquals(left[slot])) > 1 ||
+                             right.Count(x => x.SetEquals(right[match.Slot])) > 1;
+            string? reason = !Strong(ranked) ? "weak or ambiguous slot" :
                 !Strong(back) || back[0].Slot != slot ? "reverse slot match failed" : null;
+            // A full neighborhood can confirm an existing duplicate, but cannot establish a move.
+            if (duplicate && (reason != null || match.Slot != slot || match.Similarity != 1 || match.Neighbors != 6))
+                reason = "duplicate method body";
             string status = reason != null ? "review" : slot == match.Slot ? "unchanged" : "proposed";
             if (status == "proposed") offsets[old.Platform] = match.Slot;
             var candidates = ranked.Select(c =>

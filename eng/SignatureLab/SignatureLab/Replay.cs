@@ -98,6 +98,9 @@ internal static class Replay
                     var hits = Matches(binary, pattern);
                     if (finding.Status != "review" && hits.Length != 1) throw new InvalidDataException($"Not unique: {finding.Name}");
                     int[] truth = label == null ? [] : pattern == label ? hits : Matches(binary, label);
+                    if (finding.Name == "IGameSystem_InitAllSystems_pFirst" &&
+                        (finding.Evidence == null || finding.Status == "review" || truth.Length != 1 || !hits.SequenceEqual(truth)))
+                        throw new InvalidDataException($"Unverified game system pointer for {target} {platform}.");
                     foreach (var candidate in finding.Candidates.Where(c => c.VerifiedPattern != null))
                     {
                         int match = Matches(binary, candidate.VerifiedPattern!).Single();
@@ -121,7 +124,8 @@ internal static class Replay
             }
         foreach (var (key, count) in counts.OrderBy(kv => kv.Key)) Console.WriteLine($"{key} {count}");
         if (counts.GetValueOrDefault(("offsets", "proposed", "agree")) < 50 ||
-            counts.GetValueOrDefault(("signatures", "proposed", "agree")) < 40)
+            counts.GetValueOrDefault(("offsets", "unchanged", "agree")) < 74 ||
+            counts.GetValueOrDefault(("signatures", "proposed", "agree")) < 42)
             throw new InvalidDataException("Historical repair coverage regressed.");
 
         var proposal = JsonNode.Parse(File.ReadAllText(Path.Combine(output, "26879581-windows/gamedata.proposed.json")))!;

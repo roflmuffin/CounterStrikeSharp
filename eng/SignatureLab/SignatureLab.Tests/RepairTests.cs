@@ -30,7 +30,7 @@ public class RepairTests
     public void GenerationMasksRelativeAddressesAndImmediates()
     {
         var code = Convert.FromHexString("554889E5488B05112233444883EC20E8443322114885C0C3");
-        var pattern = Pattern.Generate(code, 0);
+        var pattern = Pattern.Generate(Image(code), 0);
         Assert.Equal("55 48 89 E5 48 8B 05 ? ? ? ? 48 83 EC ? E8 ? ? ? ? 48 85 C0", pattern);
         code[7]++;
         code[14]++;
@@ -42,7 +42,7 @@ public class RepairTests
     public void NeverExtendPastReturnToDistinguishClones()
     {
         var code = Convert.FromHexString("554889E54883EC104883C4105DC3CC");
-        Assert.Null(Pattern.Generate([.. code, 1, .. code, 2], 0));
+        Assert.Null(Pattern.Generate(Image([.. code, 1, .. code, 2]), 0));
     }
 
     private static readonly byte[] Body = Convert.FromHexString("554889E54883EC204889FB4885FF74034889D85BC9C3");
@@ -66,6 +66,28 @@ public class RepairTests
             bytes.Add(0xCC);
         }
         return new("linux", "", 0x1000, bytes.ToArray(), entries.ToArray());
+    }
+
+    [Fact]
+    public void ProposalsMustMatchExactlyOnceAtTheIntendedFileOffset()
+    {
+        var server = Image(Other, Changed);
+        int position = server.Entries[1];
+        var mapped = server with { Image = [0, 0, .. server.Code], CodeOffset = 2 };
+        string pattern = Assert.IsType<string>(Pattern.Generate(mapped, position));
+        var parsed = Pattern.Parse(pattern);
+        Assert.True(Pattern.UniqueAt(mapped, position, parsed));
+        Assert.False(Pattern.UniqueAt(mapped, 0, parsed));
+        Assert.False(Pattern.UniqueAt(mapped, position, Pattern.Parse("DE AD BE EF")));
+
+        var duplicate = mapped with { Image = [.. mapped.Image, .. Changed] };
+        Assert.Single(Pattern.Scan(duplicate.Code, parsed));
+        Assert.False(Pattern.UniqueAt(duplicate, position, parsed));
+        var data = Data();
+        var row = Assert.Single(Repair.Run(Image(Body, Other), duplicate, data));
+        Assert.Equal("no unique masked prefix", row.Reason);
+        Assert.Null(row.Replacement);
+        Assert.True(JsonNode.DeepEquals(Data(), data));
     }
 
     [Fact]
@@ -179,11 +201,108 @@ public class RepairTests
     }
 
     [Fact]
+    public void StringReferenceFindsTheSamePointerConsumerAfterRegisterChanges()
+    {
+        var old = PointerImage("48 8B 1D F2 1F 00 00 48 85 DB 74 06 48 8B 43 08 48 85 C0 C3");
+        var updated = PointerImage("4C 8B 35 FA 1F 00 00 4D 85 F6 74 06 49 8B 46 08 48 85 C0 C3");
+        var data = Data();
+        data["Example"]!["signatures"]!["linux"] = "48 8B 1D ? ? ? ? 48 85 DB";
+        var hints = new Dictionary<string, GlobalHint> { ["Example"] = new("Read cache", LoadAndTestAfterString: true) };
+        var proposal = Assert.Single(Repair.Run(old, updated, data, hints));
+        Assert.Equal("proposed", proposal.Status);
+        Assert.Equal(new GlobalEvidence("0x1007", "0x1007", "0x3008", "Read cache", null, null), proposal.Evidence);
+        Assert.Equal([7], Pattern.Scan(updated.Code, proposal.Replacement!));
+        Assert.Equal("unchanged", Assert.Single(Repair.Run(updated, updated, data, hints)).Status);
+    }
+
+    private static Server PointerImage(string instructions)
+    {
+        var image = Image(Convert.FromHexString("488D0DF90F0000" + instructions.Replace(" ", "")));
+        image.Constants.Add((0x2000, "Read cache\0"u8.ToArray()));
+        image.Writable.Add((0x3000, 16));
+        return image;
+    }
+
+    [Theory]
+    [InlineData("unknown string")]
+    [InlineData("wrong register")]
+    [InlineData("read-only target")]
+    [InlineData("unreachable")]
+    [InlineData("ambiguous loads")]
+    [InlineData("conflicting hit")]
+    public void LoadAfterStringRequiresUniqueCorroboratingEvidence(string failure)
+    {
+        const string load = "48 8B 1D F2 1F 00 00 48 85 DB";
+        var old = PointerImage(load + " C3");
+        var updated = PointerImage(failure switch
+        {
+            "wrong register" => "48 8B 1D F2 1F 00 00 48 85 C0 C3",
+            "unreachable" => "C3 48 8B 1D F1 1F 00 00 48 85 DB C3",
+            "ambiguous loads" => load + " 48 8B 1D F0 1F 00 00 48 85 DB C3",
+            "conflicting hit" => "4C 8B 35 F2 1F 00 00 4D 85 F6 C3 " + load,
+            _ => load + " C3"
+        });
+        if (failure == "unknown string") updated.Constants.Clear();
+        if (failure == "read-only target") updated.Writable.Clear();
+        var data = Data();
+        data["Example"]!["signatures"]!["linux"] = "48 8B 1D ? ? ? ? 48 85 DB";
+        var original = data.DeepClone();
+        var hints = new Dictionary<string, GlobalHint> { ["Example"] = new("Read cache", LoadAndTestAfterString: true) };
+        var row = Assert.Single(Repair.Run(old, updated, data, hints));
+        Assert.Equal("target global evidence missing or ambiguous", row.Reason);
+        Assert.True(JsonNode.DeepEquals(original, data));
+    }
+
+    [Fact]
+    public void AmbiguousShortPointerPatternCanOnlyExtendThroughAUniqueInstruction()
+    {
+        const string load = "48 8B 1D F2 1F 00 00 48 85 DB 75 01 ";
+        var old = PointerImage(load + "E9 00 00 00 00");
+        var updated = PointerImage(load + "E9 00 00 00 00 " + load + "EB 00");
+        var data = Data();
+        data["Example"]!["signatures"]!["linux"] = "48 8B 1D ? ? ? ? 48 85 DB 75";
+        var hints = new Dictionary<string, GlobalHint> { ["Example"] = new("Read cache", LoadAndTestAfterString: true) };
+        Assert.Null(Pattern.Generate(updated, 7));
+        var row = Assert.Single(Repair.Run(old, updated, data, hints));
+        Assert.Equal(2, row.After.Length);
+        Assert.Equal("48 8B 1D ? ? ? ? 48 85 DB 75 ? E9 ? ? ? ?", row.Replacement);
+        Assert.Equal([7], Pattern.Scan(updated.Code, row.Replacement!));
+    }
+
+    [Fact]
     public void InvalidImagesAndPlatformMismatchFail()
     {
         Assert.Throws<InvalidDataException>(() => Server.Read("\u007fELF"u8.ToArray()));
         Assert.Throws<BadImageFormatException>(() => Server.Read([1, 2, 3]));
         Assert.Throws<InvalidDataException>(() => Repair.Run(Image(Body), Image(Body) with { Platform = "windows" }, Data()));
+    }
+
+    [Theory]
+    [InlineData("stable", "unchanged")]
+    [InlineData("moved", "review")]
+    [InlineData("missing neighbor", "review")]
+    [InlineData("forward tie", "review")]
+    [InlineData("reverse tie", "review")]
+    public void DuplicateSlotsRequireSixNeighborsAndAnUnambiguousRoundTrip(string scenario, string status)
+    {
+        var old = Image(Other, Body);
+        var updated = Image(Other, Changed);
+        int other = old.Entries[0], method = old.Entries[1];
+        int[] table = [other, other, other, method, other, other, other, method];
+        int[] tied = [.. table, other, other, other];
+        old.Tables["Cache"] = scenario == "reverse tie" ? tied : table;
+        updated.Tables["Cache"] = scenario switch
+        {
+            "forward tie" => tied,
+            "moved" => [other, .. table],
+            "missing neighbor" => [method, .. table[1..]],
+            _ => table
+        };
+        var data = JsonNode.Parse("""{"Clear":{"offsets":{"linux":3}}}""")!.AsObject();
+        var result = Assert.Single(Slots.Run(old, updated, data, new Dictionary<string, string> { ["Clear"] = "Cache" }));
+        Assert.Equal(status, result.Status);
+        Assert.Equal(3, (int)data["Clear"]!["offsets"]!["linux"]!);
+        Assert.DoesNotContain(result.Candidates!, c => c.Verified);
     }
 
     [Theory]

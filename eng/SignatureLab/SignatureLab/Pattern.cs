@@ -59,8 +59,12 @@ internal static class Pattern
         return hits.ToArray();
     }
 
-    public static string? Generate(byte[] code, int position)
+    public static bool UniqueAt(Server server, int position, int[] pattern) =>
+        Scan(server.Image, pattern) is [var hit] && hit == server.CodeOffset + position;
+
+    public static string? Generate(Server server, int position, int[]? extend = null)
     {
+        byte[] code = server.Code;
         var decoder = Decoder.Create(64, new ByteArrayCodeReader(code, position, Math.Min(96, code.Length - position)));
         List<string> tokens = [];
         int fixedBytes = 0;
@@ -81,10 +85,12 @@ internal static class Pattern
                 }
             }
 
-            if (fixedBytes >= 12)
+            // An existing short pattern can be extended if every fixed byte is preserved.
+            if (fixedBytes >= 12 || (extend != null && tokens.Count > extend.Length &&
+                extend.Index().All(pair => pair.Item < 0 || tokens[pair.Index] == pair.Item.ToString("X2"))))
             {
                 string pattern = string.Join(' ', tokens);
-                if (Scan(code, pattern) is [var hit] && hit == position) return pattern;
+                if (UniqueAt(server, position, Parse(pattern))) return pattern;
             }
             if (op.FlowControl is FlowControl.Return or FlowControl.UnconditionalBranch or FlowControl.IndirectBranch) break;
         }

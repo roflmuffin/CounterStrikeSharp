@@ -48,7 +48,8 @@ internal static class Repair
                                    hint.VTable, match.Slot);
                     if (after.Length != 1)
                     {
-                        replacement = Pattern.Generate(updated.Code, match.Position);
+                        var extend = hint.LoadAndTestAfterString && after.Length > 1 ? bytes : null;
+                        replacement = Pattern.Generate(updated, match.Position, extend);
                         if (replacement == null) reason = "no unique masked prefix";
                     }
                 }
@@ -74,7 +75,7 @@ internal static class Repair
                         if (!Confident(back) || back[0].Position != before[0]) reason = "reverse match failed";
                         else
                         {
-                            replacement = Pattern.Generate(updated.Code, target);
+                            replacement = Pattern.Generate(updated, target);
                             if (replacement == null) reason = "no unique masked prefix";
                         }
                     }
@@ -86,14 +87,14 @@ internal static class Repair
                         int position = candidates[i].Position;
                         string? verified;
                         if (after.Length == 1 && after[0] == position)
-                            verified = pattern;
+                            verified = Pattern.UniqueAt(updated, position, bytes) ? pattern : null;
                         else
                         {
                             if (after.Length == 1 || (ranked[0].Score == 1 && ranked[i].Score < 1)) continue;
                             reverse ??= new FunctionIndex(old);
                             var back = reverse.Rank(updated.Code, position);
                             if (!Confident(back) || back[0].Position != before[0]) continue;
-                            verified = Pattern.Generate(updated.Code, position);
+                            verified = Pattern.Generate(updated, position);
                         }
                         ranked[i] = ranked[i] with { VerifiedPattern = verified };
                     }
