@@ -7,7 +7,7 @@ internal record Analysis(string Platform, string Baseline, string Target, List<F
 {
     public static readonly JsonSerializerOptions Format = new() { WriteIndented = true };
 
-    public static (Analysis Report, Server Updated) Run(string source, string target, JsonObject data, Hints hints, string output)
+    public static (Analysis Report, Server Original, Server Updated) Run(string source, string target, JsonObject data, Hints hints, string output)
     {
         if (Path.Exists(output)) throw new IOException("Choose a new output directory.");
         var old = Server.Read(File.ReadAllBytes(source), hints);
@@ -20,7 +20,7 @@ internal record Analysis(string Platform, string Baseline, string Target, List<F
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report, Format) + "\n");
         File.WriteAllText(Path.Combine(output, "gamedata.proposed.json"), data.ToJsonString(Format) + "\n");
-        return (report, updated);
+        return (report, old, updated);
     }
 
     public IEnumerable<Entry> Cases()
@@ -57,7 +57,7 @@ internal record Analysis(string Platform, string Baseline, string Target, List<F
 }
 
 internal record Site(string Rva, double? Score = null, int? Slot = null, int? Neighbors = null, bool Verified = false,
-                     string? VerifiedPattern = null, bool Interior = false, bool OriginalHit = false)
+                     string? VerifiedPattern = null, bool Interior = false, bool OriginalHit = false, BinDiffEvidence? BinDiff = null)
 {
     public Context? Context { get; set; }
 }
@@ -167,10 +167,11 @@ internal static class Sync
             if (same) continue;
             var file = updated.Download();
             var platform = file.EndsWith(".dll") ? "windows" : "linux";
-            var (report, server) = Analysis.Run(source, file, reference.DeepClone().AsObject(), hints, Path.Combine(output, platform));
+            var (report, originalServer, server) = Analysis.Run(source, file, reference.DeepClone().AsObject(), hints, Path.Combine(output, platform));
             if (report.Platform != platform) throw new InvalidDataException("Unexpected server platform.");
             var cases = report.Cases().Select(c => c.Merge(reference, current, server))
                               .Where(c => c.Status != "unchanged").ToArray();
+            BinDiff.Attach(originalServer, server, hints, cases, Environment.GetEnvironmentVariable("BINDIFF"));
             var excerpts = cases.Where(c => c.Status != "manual");
             Ghidra.Attach(source, report.Baseline, excerpts.SelectMany(c => c.Before).ToArray());
             Ghidra.Attach(file, report.Target, excerpts.SelectMany(c => c.After).ToArray());

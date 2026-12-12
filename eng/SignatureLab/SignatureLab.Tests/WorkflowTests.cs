@@ -204,7 +204,7 @@ public class WorkflowTests : IDisposable
     public void DiffShowsChangesAndKeepsContextWithoutInventingMissingCode()
     {
         var example = Example();
-        string page = new Review("123", "124", [example]).Markdown();
+        string page = new Review("123", "124", [example]).Markdown().ReplaceLineEndings("\n");
         Assert.Contains("```diff\n--- a/123/0x10.c\n+++ b/124/0x30.c\n@@ ", page);
         Assert.Contains("-return 7;  /* match */", page);
         Assert.Contains("+return 8;  /* match */", page);
@@ -292,6 +292,53 @@ public class WorkflowTests : IDisposable
         slot.After[1] = slot.After[1] with { Verified = true, Slot = 9 };
         result = await Resolve(slot, new Stub());
         Assert.Equal(9, (int)JsonNode.Parse(result.Proposal)!["Read"]!["offsets"]!["linux"]!);
+    }
+
+    [Fact]
+    public void BinDiffSuggestionsRemainVisibleWhenExcerptsExceedThePrBudget()
+    {
+        var context = new Context(Enumerable.Repeat(new string('x', 180), 12).ToArray(), 0, "Function entry", null);
+        var large = Example() with { Status = "proposed", After = [new("0x30") { Context = context }] };
+        var pending = Example() with { Name = "Read|Last", After = [new("0x40", BinDiff: new(0.8, 0.91))] };
+        var review = new Review("1", "2", [.. Enumerable.Repeat(large, 32), pending]);
+        string page = review.Markdown();
+        Assert.Contains("Further excerpts omitted", page);
+        Assert.Contains("Read&#124;Last` | weak or ambiguous match | `0x40` (confidence 0.910)", page.Split("## Review")[0]);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(page) < 65536);
+    }
+
+    [Fact]
+    public async Task StructuralEvidenceReachesTheModelButCannotGrantEligibility()
+    {
+        var entry = Example();
+        var annotated = BinDiff.Annotate(entry, RepairTests.Image(), RepairTests.Image(), new(),
+            new Dictionary<int, BinDiff.Match> { [0x10] = new(0x10, 0x40, 0.98, 0.95) });
+        Assert.Equal(["0x20", "0x30", "0x40"], annotated.After.Select(s => s.Rva));
+        Assert.Null(annotated.After[2].VerifiedPattern);
+        var stub = new Stub { Choice = "C" };
+        await Resolve(annotated, stub);
+        Assert.Null(stub.Body);
+
+        annotated.After[2].Context = entry.Before[0].Context;
+        var result = await Resolve(annotated, stub);
+        var input = JsonNode.Parse((string)JsonNode.Parse(stub.Body!)!["input"]!)!;
+        Assert.Equal(["B"], input["eligible"]!.AsArray().Select(x => (string)x!));
+        var extra = input["sites"]![3]!;
+        Assert.Equal("C", (string)extra["candidate"]!);
+        Assert.Equal(0.95, (double)extra["BinDiff"]!["Confidence"]!);
+        Assert.Contains("return 7", (string)extra["pseudo_c"]!);
+        Assert.Equal("review", result.Item.Status);
+        Assert.Contains("BinDiff similarity 0.980, confidence 0.950", result.Page);
+        Assert.Contains("review only", result.Page);
+        Assert.Contains("\"linux\":\"11\"", result.Proposal);
+
+        var corroborated = BinDiff.Annotate(entry, RepairTests.Image(), RepairTests.Image(), new(),
+            new Dictionary<int, BinDiff.Match> { [0x10] = new(0x10, 0x30, 0.92, 0.99) });
+        Assert.Equal(2, corroborated.After.Length);
+        result = await Resolve(corroborated, new Stub());
+        Assert.Equal("proposed", result.Item.Status);
+        Assert.Equal("33 44", result.Item.Replacement);
+        Assert.Contains("BinDiff similarity 0.920", result.Page);
     }
 
     [Fact]

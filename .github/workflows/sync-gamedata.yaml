@@ -30,9 +30,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Test matcher and update workflow
-        working-directory: eng/SignatureLab
-        run: dotnet test -c Release
       - name: Read the baseline and its paired gamedata
         id: baseline
         run: |
@@ -59,6 +56,19 @@ jobs:
           chmod +x depot/DepotDownloader
           echo "DEPOT_DOWNLOADER=$PWD/depot/DepotDownloader" >> "$GITHUB_ENV"
           echo "GHIDRA_HOME=$PWD/ghidra_12.2_PUBLIC" >> "$GITHUB_ENV"
+      - name: Install and verify optional BinDiff 8 fallback
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o bindiff.deb https://github.com/google/bindiff/releases/download/v8/bindiff_8_amd64.deb
+          echo '821990e3974a9df6733794370e485486ac276ba5d777a06b4ebe575f092f4dda  bindiff.deb' | sha256sum -c -
+          dpkg-deb -x bindiff.deb bindiff
+          command -v sqlite3 || sudo apt-get install -y sqlite3
+          test -x bindiff/opt/bindiff/bin/bindiff
+          echo "BINDIFF=$PWD/bindiff/opt/bindiff/bin/bindiff" >> "$GITHUB_ENV"
+      - name: Test matcher and update workflow
+        working-directory: eng/SignatureLab
+        run: dotnet test -c Release
       - name: Compare the public build with the repository baseline
         working-directory: eng/SignatureLab
         run: |

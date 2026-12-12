@@ -12,7 +12,9 @@ Compare CS2 server builds without executing them. The tool proposes changes to C
 | `OPENAI_API_KEY` secret   | Optional. Enable automatic comparisons of eligible ambiguous entries.                                             |
 | `OPENAI_MODEL` variable   | Optional. Defaults to [`gpt-5.4-mini`](https://developers.openai.com/api/docs/models/gpt-5.4-mini).               |
 
-Only the decision step receives the OpenAI key. For each eligible entry it sends the symbol, platform, matching scores, slot information and up to 5,000 characters of decompiled pseudo-C per site to the OpenAI Responses API with `store: false`. The model can select a locally checked candidate or abstain. The local tool supplies the actual pattern or slot. Missing context, an absent key, a refusal, an invalid response or an API error leaves that entry unchanged.
+The job also verifies and extracts the [BinDiff 8 CLI](https://github.com/google/bindiff/releases/tag/v8) and checks for SQLite. If this optional step fails, the job continues with the local matcher.
+
+Only the decision step receives the OpenAI key. For each eligible entry it sends the symbol, platform, matching scores, BinDiff evidence when available, slot information and up to 5,000 characters of decompiled pseudo-C per site to the OpenAI Responses API with `store: false`. The model can select a locally checked candidate or abstain. The local tool supplies the actual pattern or slot. Missing context, an absent key, a refusal, an invalid response or an API error leaves that entry unchanged.
 
 The PR and job summary show each candidate as a unified Git diff against the same baseline pseudo-C. A missing or ambiguous baseline produces separate excerpts. These excerpts and the decision evidence can become public. Check both platforms on a test server before merging.
 
@@ -44,6 +46,8 @@ dotnet "$lab" update reports/new
 
 Use a fresh output directory. By default the local command pairs the baseline with the working tree gamedata. Pass the matching gamedata file as a final argument if it differs. Exit code 0 means no outstanding review, 1 means some entries need review, and 2 means the run failed.
 
+To enable the optional structural comparison locally, set `BINDIFF` to the absolute path of the BinDiff 8 executable and put the `sqlite3` CLI with JSON output support on PATH. The same setting enables the native integration test in `dotnet test -c Release`. The fallback runs during `update`. The standalone matcher and historical `replay` retain their original behavior.
+
 Run `dotnet "$lab" decide reports/new` with `OPENAI_API_KEY` in the environment for optional model decisions. Inspect `gamedata.proposed.json`, `comparison.json` and `review.md` in that directory. Both commands leave the repository gamedata and baseline untouched.
 
 The historical replay verifies the SHA-1 of each library, downloads missing libraries and pinned gamedata, checks seven transitions on each platform, and independently scans the resulting patterns.
@@ -59,6 +63,16 @@ A previously unique pattern may match multiple functions after an update. The ma
 For virtual methods, the matcher locates primary vtables through runtime type information and compares the body and up to three neighbors on each side. For example, `CCSPlayerController_Respawn` moved from slot 270 to 274 on Windows and 272 to 276 on Linux between builds 25218825 and 26798866. Slots are zero-based. Data field offsets stay untouched.
 
 Duplicate method bodies can confirm an unchanged slot only when the instruction fingerprints are identical, all six neighbors match and both directions clearly select that slot. A moved duplicate stays unresolved.
+
+### Structural comparison
+
+After checking repository edits, the sync runs BinDiff once per changed platform with weak signatures, weak slots or duplicate method bodies. It skips truncated results and sites without a single baseline function. It exports control flow and direct calls using Iced and the same function boundaries as the local matcher. It verifies the input hashes and function addresses in the resulting database before requesting pseudo-C. The temporary exports and database are deleted after use. A missing tool, timeout or invalid database leaves the local results in place.
+
+For example, if the matcher lists functions A, B and C but BinDiff maps the old function to D, the comparison includes D as additional evidence. If BinDiff selects B, its similarity and confidence appear alongside B's original scores. The model can compare all the excerpts and abstain if the strongest match is ineligible. Only locally verified choices can be applied. If there are no verified choices, no API request is made. BinDiff alone cannot change gamedata or advance the baseline.
+
+For a vtable, a direct match must occur exactly once in the target class's table. The sync also looks up to six slots to each side for the nearest matched methods with unique pointers in both tables and BinDiff confidence of at least 0.90. If both imply the same shift, the report marks that slot with neighbor evidence. The unresolved table lists the suggestions even if the PR runs out of room for excerpts.
+
+### Hints
 
 [Hints](SignatureLab/hints.json) map gamedata names to classes and optional platform-specific evidence. For example, a consumer reading a global pointer can specify a nearby string and an optional class.
 

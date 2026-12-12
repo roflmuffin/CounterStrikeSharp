@@ -22,7 +22,7 @@ try
         case [_, _, _, _] or [_, _, _, _, _]:
             var data = JsonNode.Parse(File.ReadAllText(args[2]))!.AsObject();
             var hints = Hints.Read(args.ElementAtOrDefault(4) ?? Path.Combine(AppContext.BaseDirectory, "hints.json"));
-            var (report, _) = Analysis.Run(args[0], args[1], data, hints, args[3]);
+            var (report, _, _) = Analysis.Run(args[0], args[1], data, hints, args[3]);
             foreach (var row in report.Findings)
             {
                 string candidates = string.Join(" ", row.Candidates.Select(c => $"{c.Rva}:{c.Score:F3}"));

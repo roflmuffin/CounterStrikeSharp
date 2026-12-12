@@ -56,6 +56,25 @@ internal record Review(string Baseline, string Target, List<Entry> Entries)
             }
             page.AppendLine();
         }
+        if (pending.Length > 0)
+        {
+            page.AppendLine("### Unresolved entries").AppendLine()
+                .AppendLine("| Platform | Entry | Reason | BinDiff evidence |")
+                .AppendLine("| --- | --- | --- | --- |");
+            foreach (var entry in pending)
+            {
+                var suggestions = entry.After.Where(s => s.BinDiff != null).Select(site =>
+                {
+                    string location = site.Slot is int slot ? $"slot {slot}" : $"`{site.Rva}`";
+                    if (site.BinDiff!.Confidence is double confidence)
+                        location += FormattableString.Invariant($" (confidence {confidence:F3})");
+                    if (site.BinDiff.SlotShift != null) location += " (neighbors)";
+                    return location;
+                });
+                page.AppendLine($"| {entry.Platform} | `{Label(entry.Name)}` | {Label(entry.Reason ?? "review")} | {string.Join(", ", suggestions)} |");
+            }
+            page.AppendLine();
+        }
         if (Entries.Count == manual.Length) return page.ToString();
         page.AppendLine("## Review").AppendLine()
             .AppendLine("Check unresolved entries and smoke-test both platforms before merging.").AppendLine()
@@ -136,6 +155,11 @@ internal record Review(string Baseline, string Target, List<Entry> Entries)
         if (site.Slot != null) block.Append($" · slot {site.Slot}");
         if (site.Score != null) block.Append(FormattableString.Invariant($" · similarity {site.Score:F3}"));
         if (site.Neighbors != null) block.Append($" · {site.Neighbors} matching neighbors");
+        if (site.BinDiff is { Similarity: double similarity, Confidence: double confidence })
+            block.Append(FormattableString.Invariant($" · BinDiff similarity {similarity:F3}, confidence {confidence:F3}"));
+        if (site.BinDiff?.SlotShift is int shift)
+            block.Append($" · BinDiff neighbors suggest slot shift {shift:+0;-0;0}");
+        if (site.BinDiff != null && !site.Verified && site.VerifiedPattern == null) block.Append(" · review only");
         if (site.OriginalHit) block.Append(" · original pattern matches");
         if (site.Context is not { Lines: { Length: > 0 } lines } context)
         {
