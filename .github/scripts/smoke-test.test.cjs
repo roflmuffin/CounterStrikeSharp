@@ -5,12 +5,24 @@ const os = require('node:os');
 const path = require('node:path');
 const { authorize, isMaintainerRequest, report, resultSummary, versionSummary } = require('./smoke-test.cjs');
 
-const sha = 'a'.repeat(40);
+const head = 'a'.repeat(40);
+const sha = 'c'.repeat(40);
+const buildVersion = '1.0.382-PullRequest1413.15';
 function request({ permission = 'write', role = 'maintain', body = '/smoke-test', state = 'open', pullRequest = true,
   eventName = 'issue_comment', prNumber = '42' } = {}) {
   const calls = [];
   const outputs = {};
+  const scheduled = eventName === 'schedule';
+  const run = {
+    id: 456, event: scheduled ? 'push' : 'pull_request', conclusion: 'success',
+    head_sha: scheduled ? sha : head, head_branch: scheduled ? 'main' : 'feature',
+    head_repository: { id: 88 }, pull_requests: [{ number: Number(prNumber) }],
+  };
+  const artifacts = ['linux', 'api', `native-tests-${sha}`].map((kind) => ({
+    name: `counterstrikesharp-${kind}-${buildVersion}`, expired: false,
+  }));
   const context = {
+    sha: scheduled ? sha : 'd'.repeat(40), ref: 'refs/heads/main',
     repo: { owner: 'owner', repo: 'repo' }, actor: 'maintainer', serverUrl: 'https://github.com', runId: 123,
     eventName,
     payload: eventName === 'workflow_dispatch' ? { inputs: { pr_number: prNumber } } : {
@@ -23,21 +35,77 @@ function request({ permission = 'write', role = 'maintain', body = '/smoke-test'
       calls.push(['permission', args]);
       return { data: { permission, role_name: role } };
     } },
-    pulls: { get: async (args) => { calls.push(['pull', args]); return { data: { state, head: { sha } } }; } },
+    pulls: { get: async (args) => {
+      calls.push(['pull', args]);
+      return { data: { state, number: args.pull_number, head: { sha: head, repo: { id: 88 }, ref: 'feature' }, merge_commit_sha: sha } };
+    } },
+    actions: {
+      listWorkflowRuns: async (args) => { calls.push(['runs', args]); return { data: { workflow_runs: [run] } }; },
+      listWorkflowRunArtifacts: async (args) => { calls.push(['artifacts', args]); return { data: { artifacts } }; },
+    },
     checks: { create: async (args) => { calls.push(['check', args]); return { data: { id: 1 } }; } },
     issues: { createComment: async (args) => { calls.push(['comment', args]); return { data: { id: 2 } }; } },
   } };
-  const core = { info() {}, setOutput: (key, value) => { outputs[key] = value; } };
-  return { github, context, core, calls, outputs };
+  const core = { info() {}, setFailed: (message) => { calls.push(['failed', message]); }, setOutput: (key, value) => { outputs[key] = value; } };
+  return { github, context, core, calls, outputs, run, artifacts };
 }
 
-test('maintainer command snapshots the latest head and attaches the check to it', async () => {
+test('maintainer command checks the PR head and deploys its matching merge build', async () => {
   const input = request();
   await authorize(input);
   assert.equal(input.outputs.approved, 'true');
+  assert.equal(input.outputs.head_sha, head);
   assert.equal(input.outputs.sha, sha);
-  assert.equal(input.calls.find(([name]) => name === 'check')[1].head_sha, sha);
+  assert.equal(input.outputs.build_id, 456);
+  assert.equal(input.outputs.version, buildVersion);
+  assert.deepEqual(input.calls.find(([name]) => name === 'runs')[1], {
+    ...input.context.repo, workflow_id: 'build-and-publish.yml', event: 'pull_request', head_sha: head, status: 'success',
+  });
+  assert.equal(input.calls.find(([name]) => name === 'artifacts')[1].run_id, 456);
+  assert.equal(input.calls.find(([name]) => name === 'check')[1].head_sha, head);
 });
+
+test('a fork build with no associated PR must match the source repository and branch', async () => {
+  for (const repo of [88, 99]) {
+    const input = request();
+    input.run.pull_requests = [];
+    input.run.head_repository.id = repo;
+    await authorize(input);
+    assert.equal(input.outputs.build_id, repo === 88 ? 456 : undefined);
+  }
+});
+
+test('scheduled runs select a main push for the scheduled SHA without PR activity', async () => {
+  const input = request({ eventName: 'schedule' });
+  await authorize(input);
+  assert.equal(input.outputs.build_id, 456);
+  assert.equal(input.outputs.sha, sha);
+  assert.deepEqual(input.calls, [
+    ['runs', { ...input.context.repo, workflow_id: 'build-and-publish.yml', event: 'push', branch: 'main', head_sha: sha, status: 'success' }],
+    ['artifacts', { ...input.context.repo, run_id: 456 }],
+  ]);
+  input.context.ref = 'refs/heads/other';
+  await assert.rejects(authorize(input), /main/);
+});
+
+for (const [scenario, change] of Object.entries({
+  'old head': ({ run }) => { run.head_sha = 'b'.repeat(40); },
+  'wrong PR': ({ run }) => { run.pull_requests[0].number = 111; },
+  'failed build': ({ run }) => { run.conclusion = 'failure'; },
+  'wrong event': ({ run }) => { run.event = 'push'; },
+  'missing plugin': ({ artifacts }) => { artifacts.pop(); },
+  'expired API': ({ artifacts }) => { artifacts[1].expired = true; },
+  'old merge': ({ artifacts }) => { artifacts[2].name = artifacts[2].name.replace(sha, head); },
+  'different Linux version': ({ artifacts }) => { artifacts[0].name += '.old'; },
+})) {
+  test(`rejects unusable build: ${scenario}`, async () => {
+    const input = request();
+    change(input);
+    await authorize(input);
+    assert.equal(input.outputs.build_id, undefined);
+    assert.equal(input.calls.at(-1)[0], 'failed');
+  });
+}
 
 test('admin can trigger', async () => {
   const input = request({ permission: 'admin', role: 'admin' });
@@ -81,7 +149,7 @@ test('manual dispatch targets the input PR and snapshots its latest head', async
   assert.equal(input.outputs.sha, sha);
   assert.equal(input.calls.find(([name]) => name === 'pull')[1].pull_number, 123);
   assert.equal(input.calls.find(([name]) => name === 'comment')[1].issue_number, 123);
-  assert.equal(input.calls.find(([name]) => name === 'check')[1].head_sha, sha);
+  assert.equal(input.calls.find(([name]) => name === 'check')[1].head_sha, head);
 });
 
 test('manual dispatch does not bypass maintainer permissions', async () => {
@@ -150,14 +218,14 @@ test('never renders arbitrary server-controlled Markdown', () => {
   assert.throws(() => versionSummary({ ...version, VersionDate: '@everyone' }));
 });
 
-for (const scenario of ['success', 'manual-dispatch', 'new-head', 'build-failure', 'timeout', 'cancelled']) {
-  test(`publishes check and PR comment: ${scenario}`, async () => {
+for (const scenario of ['success', 'manual-dispatch', 'schedule', 'new-head', 'new-base', 'build-failure', 'wrong-commit', 'timeout', 'cancelled']) {
+  test(`reports smoke results: ${scenario}`, async () => {
     const originalCwd = process.cwd();
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-report-'));
     const values = {
-      TESTED_SHA: sha, CHECK_ID: '1', COMMENT_ID: '2', NATIVE_RESULT: 'success',
-      MANAGED_RESULT: scenario === 'build-failure' ? 'failure' : 'success',
-      SMOKE_RESULT: scenario === 'cancelled' ? 'cancelled' : scenario === 'timeout' ? 'failure' : 'success',
+      TESTED_SHA: sha, HEAD_SHA: head, CHECK_ID: '1', COMMENT_ID: '2',
+      BUILD_ID: scenario === 'build-failure' ? '' : '456',
+      SMOKE_RESULT: { 'build-failure': 'skipped', cancelled: 'cancelled', timeout: 'failure' }[scenario] || 'success',
     };
     const originalEnv = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
     try {
@@ -165,24 +233,46 @@ for (const scenario of ['success', 'manual-dispatch', 'new-head', 'build-failure
       Object.assign(process.env, values);
       fs.mkdirSync('smoke-results');
       if (!['build-failure', 'timeout', 'cancelled'].includes(scenario)) {
-        fs.writeFileSync('smoke-results/smoke-results.json', JSON.stringify(passing));
+        const testedCommit = scenario === 'wrong-commit' ? head : sha;
+        fs.writeFileSync('smoke-results/smoke-results.json', JSON.stringify({ ...passing, testedCommit }));
         fs.writeFileSync('smoke-results/server-version.json', JSON.stringify(version));
       }
-      const input = request(scenario === 'manual-dispatch' ? { eventName: 'workflow_dispatch', prNumber: '123' } : {});
+      const input = request({
+        'manual-dispatch': { eventName: 'workflow_dispatch', prNumber: '123' },
+        schedule: { eventName: 'schedule' },
+      }[scenario]);
       const published = {};
       input.github.rest.pulls.get = async ({ pull_number }) => {
+        assert.notEqual(scenario, 'schedule');
         assert.equal(pull_number, scenario === 'manual-dispatch' ? 123 : 42);
-        return { data: { head: { sha: scenario === 'new-head' ? 'b'.repeat(40) : sha } } };
+        return { data: {
+          head: { sha: scenario === 'new-head' ? 'b'.repeat(40) : head },
+          merge_commit_sha: scenario === 'new-base' ? 'e'.repeat(40) : sha,
+        } };
       };
       input.github.rest.checks.update = async (args) => { published.check = args; };
       input.github.rest.issues.updateComment = async (args) => { published.comment = args; };
       input.core.summary = { addRaw(text) { published.summary = text; return this; }, async write() {} };
       await report(input);
+      if (scenario === 'schedule') {
+        assert.equal(published.check, undefined);
+        assert.equal(published.comment, undefined);
+        assert.match(published.summary, /actions\/runs\/456/);
+        assert.match(published.summary, /1 passed/);
+        return;
+      }
       assert.equal(published.check.status, 'completed');
-      assert.equal(published.check.conclusion, ['success', 'manual-dispatch', 'new-head'].includes(scenario) ? 'success' : scenario === 'cancelled' ? 'cancelled' : 'failure');
-      assert.match(published.comment.body, new RegExp(sha));
+      const passed = ['success', 'manual-dispatch', 'new-head', 'new-base'].includes(scenario);
+      assert.equal(published.check.conclusion, passed ? 'success' : scenario === 'cancelled' ? 'cancelled' : 'failure');
+      assert.match(published.comment.body, new RegExp(head));
+      if (scenario === 'build-failure') assert.match(published.comment.body, /No matching Build/);
+      else {
+        assert.match(published.comment.body, new RegExp(sha));
+        assert.match(published.comment.body, /actions\/runs\/456/);
+      }
       assert.match(published.comment.body, /actions\/runs\/123/);
-      if (scenario === 'new-head') assert.match(published.comment.body, /does \*\*not\*\* cover the latest head/);
+      if (scenario === 'new-head' || scenario === 'new-base') assert.match(published.comment.body, /base has changed/);
+      if (scenario === 'wrong-commit') assert.equal(input.calls.at(-1)[0], 'failed');
       if (scenario === 'success') assert.match(published.comment.body, /CS2:\*\* 1\.41\.7\.8/);
       if (scenario === 'timeout') assert.match(published.comment.body, /No valid, complete native test report/);
     } finally {

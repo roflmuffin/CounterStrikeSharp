@@ -116,7 +116,7 @@ jobs:
           mkdir build/output/
           mv build/addons build/output
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: counterstrikesharp-linux-${{ needs.setup.outputs.gitversion_semver }}
           path: build/output/
@@ -124,7 +124,7 @@ jobs:
   build_managed:
     needs: setup
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Prepare env
@@ -135,7 +135,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build runtime v${{ needs.setup.outputs.gitversion_semver }}
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
@@ -166,10 +166,19 @@ jobs:
           /p:InformationalVersion=${{ needs.setup.outputs.gitversion_informationalversion }} \
           managed/CounterStrikeSharp.API
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: counterstrikesharp-api-${{ needs.setup.outputs.gitversion_semver }}
           path: managed/CounterStrikeSharp.API/bin/Release
+
+      - name: Build native test plugin against the published API
+        run: dotnet build managed/CounterStrikeSharp.Tests.Native/NativeTestsPlugin.csproj -c Release --no-restore --no-dependencies
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counterstrikesharp-native-tests-${{ github.sha }}-${{ needs.setup.outputs.gitversion_semver }}
+          path: managed/CounterStrikeSharp.Tests.Native/bin/Release/net10.0/
+          if-no-files-found: error
 
   publish:
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'roflmuffin/CounterStrikeSharp' }}

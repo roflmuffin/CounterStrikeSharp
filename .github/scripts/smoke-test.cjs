@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 
 const checkName = 'Game server smoke test';
-const runUrl = (context) => `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+const runUrl = (context, id = context.runId) => `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${id}`;
 
 function requestPullNumber(context) {
   if (context.eventName === 'workflow_dispatch') {
@@ -31,37 +31,75 @@ async function isMaintainerRequest({ github, context }) {
   return true;
 }
 
+async function findBuild({ github, context }, pr, sha) {
+  // GitHub indexes PR runs by head SHA, but checkout builds the merge commit.
+  const head = pr ? pr.head.sha : sha;
+  const event = pr ? 'pull_request' : 'push';
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    ...context.repo, workflow_id: 'build-and-publish.yml', event, head_sha: head, status: 'success',
+    ...(!pr && { branch: 'main' }),
+  });
+  const run = data.workflow_runs.find((run) => {
+    if (run.event !== event || run.head_sha !== head || run.conclusion !== 'success') return false;
+    if (!pr) return run.head_branch === 'main';
+    // Fork runs can have an empty pull_requests array.
+    if (run.pull_requests?.length) return run.pull_requests.some(({ number }) => number === pr.number);
+    return pr.head.repo && run.head_repository?.id === pr.head.repo.id && run.head_branch === pr.head.ref;
+  });
+  if (!run) return;
+
+  const { data: { artifacts } } = await github.rest.actions.listWorkflowRunArtifacts({ ...context.repo, run_id: run.id });
+  const names = artifacts.filter((a) => !a.expired).map((a) => a.name);
+  const prefix = `counterstrikesharp-native-tests-${sha}-`;
+  const plugins = names.filter((name) => name.startsWith(prefix));
+  if (plugins.length !== 1) return;
+  const version = plugins[0].slice(prefix.length);
+  if (!/^[a-zA-Z0-9.+-]+$/.test(version) || !names.includes(`counterstrikesharp-linux-${version}`) ||
+      !names.includes(`counterstrikesharp-api-${version}`)) return;
+  return { id: run.id, version };
+}
+
 async function authorize({ github, context, core }) {
-  const pullNumber = requestPullNumber(context);
-  if (!pullNumber) return;
-  if (!await isMaintainerRequest({ github, context })) {
-    core.info('Ignoring smoke-test request: maintain/admin permission required.');
-    return;
+  let pr;
+  if (context.eventName === 'schedule') {
+    if (context.ref !== 'refs/heads/main') throw new Error('Scheduled smoke tests must run on main');
+  } else {
+    const pullNumber = requestPullNumber(context);
+    if (!pullNumber) return;
+    if (!await isMaintainerRequest({ github, context })) {
+      core.info('Ignoring smoke-test request: maintain/admin permission required.');
+      return;
+    }
+    pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
+    if (pr.state !== 'open') return;
+    if (!/^[a-f0-9]{40}$/.test(pr.head.sha)) throw new Error('Invalid PR head SHA');
+    const details_url = runUrl(context);
+    const summary = `Looking up Build & Publish artifacts for PR head ${pr.head.sha}.\n\n[Workflow run](${details_url})`;
+    const { data: check } = await github.rest.checks.create({
+      ...context.repo,
+      name: checkName,
+      head_sha: pr.head.sha,
+      status: 'in_progress',
+      details_url,
+      output: { title: 'Preparing smoke test', summary },
+    });
+    const { data: reply } = await github.rest.issues.createComment({
+      ...context.repo, issue_number: pullNumber, body: `### ${checkName}\n\n${summary}`,
+    });
+    core.setOutput('head_sha', pr.head.sha);
+    core.setOutput('check_id', check.id);
+    core.setOutput('comment_id', reply.id);
   }
-  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber });
-  if (pr.state !== 'open') return;
-  // Snapshot the latest head ONCE. All builds use this immutable SHA, not a
-  // mutable branch or refs/pull/N/head. Works for fork PRs as well.
-  const sha = pr.head.sha;
-  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid PR head SHA');
-  const details_url = runUrl(context);
-  const { data: check } = await github.rest.checks.create({
-    ...context.repo,
-    name: checkName,
-    head_sha: sha,
-    status: 'in_progress',
-    details_url,
-    output: { title: 'Preparing smoke test', summary: `Building commit ${sha}. Benchmarks excluded.\n\n[Workflow run](${details_url})` },
-  });
-  const { data: reply } = await github.rest.issues.createComment({
-    ...context.repo,
-    issue_number: pullNumber,
-    body: `### Game server smoke test\n\nRequested for commit ${sha}. Building, then waiting for the dedicated server.\n\n[Follow the run](${details_url})`,
-  });
-  core.setOutput('sha', sha);
-  core.setOutput('check_id', check.id);
-  core.setOutput('comment_id', reply.id);
+
   core.setOutput('approved', 'true');
+  const sha = pr ? pr.merge_commit_sha : context.sha;
+  if (!/^[a-f0-9]{40}$/.test(sha)) return core.setFailed('No merge commit is available for this PR.');
+  core.setOutput('sha', sha);
+  const build = await findBuild({ github, context }, pr, sha);
+  if (!build) return core.setFailed(`No successful Build & Publish run with all three artifacts for ${sha}.`);
+  core.info(`Using Build & Publish run ${build.id} for ${sha} (${build.version}).`);
+  core.setOutput('build_id', build.id);
+  core.setOutput('version', build.version);
 }
 
 function readJson(path) {
@@ -105,11 +143,12 @@ function versionSummary(version) {
 
 async function report({ github, context, core }) {
   const env = process.env;
-  const jobs = [env.NATIVE_RESULT, env.MANAGED_RESULT, env.SMOKE_RESULT];
-  let success = jobs.every((result) => result === 'success');
+  let success = Boolean(env.BUILD_ID) && env.SMOKE_RESULT === 'success';
   let text = '';
   try {
-    const result = resultSummary(readJson('smoke-results/smoke-results.json'));
+    const report = readJson('smoke-results/smoke-results.json');
+    if (report.testedCommit !== env.TESTED_SHA) throw new Error('Unexpected tested commit');
+    const result = resultSummary(report);
     success = success && result.success;
     text += result.text;
   } catch {
@@ -122,27 +161,32 @@ async function report({ github, context, core }) {
     success = false;
     text += '\n\nCS2 version unavailable (the server may not have reached the test stage).';
   }
-  const conclusion = success ? 'success' : jobs.includes('cancelled') ? 'cancelled' : 'failure';
+  const conclusion = success ? 'success' : env.SMOKE_RESULT === 'cancelled' ? 'cancelled' : 'failure';
   const title = `${checkName}: ${conclusion === 'success' ? 'passed' : conclusion}`;
-  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: requestPullNumber(context) });
-  let summary = `**Tested commit:** ${env.TESTED_SHA}\n\n${text}\n\n` +
-    `Native build: ${env.NATIVE_RESULT}. Managed build/unit tests: ${env.MANAGED_RESULT}. Server run: ${env.SMOKE_RESULT}.\n\n` +
-    `[Logs and artifacts (JSON, Markdown, steam.inf, unit-test TRX)](${runUrl(context)})`;
-  if (pr.head.sha !== env.TESTED_SHA) summary += '\n\n⚠️ The PR has newer commits. This result does **not** cover the latest head; comment `/smoke-test` again to test it.';
-  await github.rest.checks.update({
-    ...context.repo,
-    check_run_id: Number(env.CHECK_ID),
-    status: 'completed',
-    conclusion,
-    completed_at: new Date().toISOString(),
-    output: { title, summary },
-  });
-  await github.rest.issues.updateComment({
-    ...context.repo,
-    comment_id: Number(env.COMMENT_ID),
-    body: `### ${title}\n\n${summary}`,
-  });
+  let summary = env.BUILD_ID
+    ? `**Tested commit:** ${env.TESTED_SHA}\n\n${text}\n\n[Build & Publish and unit tests](${runUrl(context, env.BUILD_ID)})`
+    : 'No matching Build & Publish artifacts. Wait for a successful build of the current commit and retry.';
+  summary += `\n\n[Smoke test logs and artifacts](${runUrl(context)})`;
+  if (context.eventName !== 'schedule') {
+    const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: requestPullNumber(context) });
+    summary = `**PR head:** ${env.HEAD_SHA}\n\n${summary}`;
+    if (pr.head.sha !== env.HEAD_SHA || (env.TESTED_SHA && pr.merge_commit_sha !== env.TESTED_SHA)) {
+      summary += '\n\nThe PR or its base has changed. Request another `/smoke-test` for the latest merge.';
+    }
+    await github.rest.checks.update({
+      ...context.repo,
+      check_run_id: Number(env.CHECK_ID),
+      status: 'completed',
+      conclusion,
+      completed_at: new Date().toISOString(),
+      output: { title, summary },
+    });
+    await github.rest.issues.updateComment({
+      ...context.repo, comment_id: Number(env.COMMENT_ID), body: `### ${title}\n\n${summary}`,
+    });
+  }
   await core.summary.addRaw(`### ${title}\n\n${summary}`).write();
+  if (!success && env.SMOKE_RESULT === 'success') core.setFailed('Invalid or unsuccessful smoke test report.');
 }
 
 module.exports = { authorize, isMaintainerRequest, report, resultSummary, versionSummary };

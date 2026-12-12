@@ -1,6 +1,8 @@
 name: PR smoke test
 
 on:
+  schedule:
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       pr_number:
@@ -16,16 +18,20 @@ permissions: {}
 
 jobs:
   authorize:
-    if: github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/smoke-test'))
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/smoke-test'))
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: write
       issues: write
       checks: write
     outputs:
       approved: ${{ steps.request.outputs.approved }}
+      head_sha: ${{ steps.request.outputs.head_sha }}
       sha: ${{ steps.request.outputs.sha }}
+      build_id: ${{ steps.request.outputs.build_id }}
+      version: ${{ steps.request.outputs.version }}
       check_id: ${{ steps.request.outputs.check_id }}
       comment_id: ${{ steps.request.outputs.comment_id }}
     steps:
@@ -43,82 +49,13 @@ jobs:
           script: |
             await require('./.github/scripts/smoke-test.cjs').authorize({ github, context, core });
 
-  build_native:
-    needs: authorize
-    if: needs.authorize.outputs.approved == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    container:
-      image: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.authorize.outputs.sha }}
-          submodules: recursive
-          persist-credentials: false
-      - name: Build the approved native commit (no server secrets)
-        env:
-          PR_SHA: ${{ needs.authorize.outputs.sha }}
-        run: |
-          export GITHUB_SHA_SHORT="${PR_SHA:0:7}"
-          export SEMVER=0.0.0-smoke
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -- -j2
-        shell: bash
-      - uses: actions/upload-artifact@v7
-        with:
-          name: smoke-native
-          overwrite: true
-          path: build/addons/
-          if-no-files-found: error
-
-  build_managed:
-    needs: authorize
-    if: needs.authorize.outputs.approved == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.authorize.outputs.sha }}
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: "10.0.x"
-      - name: Build API and native test plugin (no server secrets)
-        run: |
-          dotnet build managed/CounterStrikeSharp.API -c Release
-          dotnet build managed/CounterStrikeSharp.Tests.Native/NativeTestsPlugin.csproj -c Release
-      - name: Run managed unit tests too
-        run: dotnet test managed/CounterStrikeSharp.API.Tests/CounterStrikeSharp.API.Tests.csproj -c Release --logger trx --results-directory TestResults/Unit
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: smoke-unit-results
-          overwrite: true
-          path: TestResults/Unit/
-      - uses: actions/upload-artifact@v7
-        with:
-          name: smoke-api
-          overwrite: true
-          path: managed/CounterStrikeSharp.API/bin/Release/net10.0/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: smoke-plugin
-          overwrite: true
-          path: managed/CounterStrikeSharp.Tests.Native/bin/Release/net10.0/
-          if-no-files-found: error
-
   smoke:
-    needs: [authorize, build_native, build_managed]
+    needs: authorize
+    if: needs.authorize.outputs.approved == 'true' && needs.authorize.outputs.build_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
+      actions: read
       contents: read
     environment: smoke-test
     # One dedicated server: never deploy two PRs at once, or cancel an active run
@@ -135,6 +72,7 @@ jobs:
       # A failed-job rerun may reuse authorize's outputs, so recheck permissions
       # here before exposing secrets or touching the server.
       - uses: actions/github-script@v9
+        if: github.event_name != 'schedule'
         env:
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         with:
@@ -150,16 +88,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y lftp
       - uses: actions/download-artifact@v8
         with:
-          name: smoke-native
-          path: payload/native/addons
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.authorize.outputs.build_id }}
+          name: counterstrikesharp-linux-${{ needs.authorize.outputs.version }}
+          path: payload/native
       - uses: actions/download-artifact@v8
         with:
-          name: smoke-api
-          path: payload/api
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.authorize.outputs.build_id }}
+          name: counterstrikesharp-api-${{ needs.authorize.outputs.version }}
+          path: api-build
       - uses: actions/download-artifact@v8
         with:
-          name: smoke-plugin
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.authorize.outputs.build_id }}
+          name: counterstrikesharp-native-tests-${{ needs.authorize.outputs.sha }}-${{ needs.authorize.outputs.version }}
           path: payload/plugin
+      - run: mv api-build/net10.0/publish payload/api
       - name: Deploy and run the non-benchmark suite
         env:
           SMOKE_COMMIT: ${{ needs.authorize.outputs.sha }}
@@ -192,7 +137,7 @@ jobs:
           path: TestResults/Smoke/
 
   report:
-    needs: [authorize, build_native, build_managed, smoke]
+    needs: [authorize, smoke]
     if: always() && needs.authorize.outputs.approved == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -215,8 +160,8 @@ jobs:
           TESTED_SHA: ${{ needs.authorize.outputs.sha }}
           CHECK_ID: ${{ needs.authorize.outputs.check_id }}
           COMMENT_ID: ${{ needs.authorize.outputs.comment_id }}
-          NATIVE_RESULT: ${{ needs.build_native.result }}
-          MANAGED_RESULT: ${{ needs.build_managed.result }}
+          HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
+          BUILD_ID: ${{ needs.authorize.outputs.build_id }}
           SMOKE_RESULT: ${{ needs.smoke.result }}
         with:
           script: |
