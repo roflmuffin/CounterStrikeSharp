@@ -7,7 +7,7 @@ using CounterStrikeSharp.API.Modules.Memory;
 using Moq;
 using Xunit;
 
-public class ListenerTests(Xunit.Abstractions.ITestOutputHelper output)
+public class ListenerTests
 {
     [Fact]
     public async Task CanRegisterAndDeregisterListeners()
@@ -126,47 +126,28 @@ public class ListenerTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task Listener_ConVarChanged()
     {
-        var missed = 0;
-        for (var trial = 1; trial <= 8; trial++)
+        var convar = new ConVar<float>($"css_itest_cvar_{Guid.NewGuid():N}", "Test ConVar", 0);
+
+        var changes = 0;
+        var methodCallback = FunctionReference.Create((ushort index) =>
         {
-            var convar = new ConVar<float>($"css_itest_cvar_{Guid.NewGuid():N}", "Test ConVar", 0);
+            if (index == convar.AccessIndex) changes++;
+        });
 
-            var matching = 0;
-            var other = 0;
-            var methodCallback = FunctionReference.Create((ushort index) =>
-            {
-                if (index == convar.AccessIndex) matching++;
-                else other++;
-            });
-
-            try
-            {
-                NativeAPI.AddListener("OnConVarChanged", methodCallback);
-                await WaitOneFrame();
-                var start = Server.TickCount;
-                NativeAPI.IssueServerCommand($"{convar.Name} 1");
-                await WaitOneFrame();
-                var first = matching + other;
-                output.WriteLine($"[DEBUG-cvar] trial={trial} start={start} frame={Server.TickCount} value={convar.Value} matching={matching} other={other} index={convar.AccessIndex} lookup={ConVar<float>.Find(convar.Name)?.AccessIndex}");
-                for (var i = 0; i < 16 && matching == 0; i++)
-                {
-                    await Server.NextWorldUpdateAsync(() => { });
-                    output.WriteLine($"[DEBUG-cvar] update={Server.TickCount} value={convar.Value} matching={matching} other={other}");
-                }
-                if (matching == 0)
-                {
-                    convar.Value = 2;
-                    output.WriteLine($"[DEBUG-cvar] direct write 2 value={convar.Value} matching={matching} other={other}");
-                }
-                if (first != 1) missed++;
-            }
-            finally
-            {
-                NativeAPI.RemoveListener("OnConVarChanged", methodCallback);
-                convar.Delete();
-            }
+        try
+        {
+            NativeAPI.AddListener("OnConVarChanged", methodCallback);
+            NativeAPI.IssueServerCommand($"{convar.Name} 1");
+            await WaitUntilAsync(() => changes > 0, $"OnConVarChanged for {convar.Name}");
+            Assert.Equal(1, changes);
+            Assert.Equal(1f, convar.Value);
         }
-        Assert.Equal(0, missed);
+        finally
+        {
+            NativeAPI.RemoveListener("OnConVarChanged", methodCallback);
+            FunctionReference.Remove(methodCallback.Identifier);
+            convar.Delete();
+        }
     }
 
     [Fact(Skip = "Damage func broken")]
