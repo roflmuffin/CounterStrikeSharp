@@ -51,6 +51,8 @@ namespace CounterStrikeSharp.API.Core
 
         private static readonly ConditionalWeakTable<Type, MethodInvoker> Invokers = new();
 
+        private static readonly ScriptContext Marshaller = new();
+
         private readonly Delegate _targetMethod;
         private readonly MethodInvoker _invoker;
         private readonly Type[] _parameterTypes;
@@ -88,11 +90,10 @@ namespace CounterStrikeSharp.API.Core
             {
                 try
                 {
-                    var scriptContext = new ScriptContext(context);
-
                     // Allow for manual handling of the script context
                     if (_takesScriptContext)
                     {
+                        var scriptContext = new ScriptContext(context);
                         var returnValue = _invoker.Invoke(_targetMethod, scriptContext);
                         if (returnValue != null)
                         {
@@ -105,14 +106,16 @@ namespace CounterStrikeSharp.API.Core
                     var arguments = new object?[_parameterTypes.Length];
                     for (var i = 0; i < arguments.Length; i++)
                     {
-                        arguments[i] = scriptContext.GetArgument(_parameterTypes[i], i);
+                        arguments[i] = Marshaller.GetArgument(context, _parameterTypes[i], i);
                     }
 
                     var returnObj = _invoker.Invoke(_targetMethod, arguments.AsSpan());
 
                     if (returnObj != null)
                     {
-                        scriptContext.SetResult(returnObj, context);
+                        // InputArgument can wrap a string, which queues a native buffer on the result context.
+                        var resultContext = returnObj is ValueType ? Marshaller : new ScriptContext(context);
+                        resultContext.SetResult(returnObj, context);
                     }
                 }
                 catch (Exception e)
