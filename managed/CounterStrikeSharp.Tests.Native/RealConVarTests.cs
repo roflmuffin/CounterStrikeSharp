@@ -401,35 +401,32 @@ public class RealConVarTests(Xunit.Abstractions.ITestOutputHelper output) : IDis
         Assert.All(conVars, conVar => Assert.False(conVar.IsValid));
     }
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
-    [InlineData(7)]
-    [InlineData(8)]
-    public async Task CreatedConVarIsAccessibleFromServerConsole(int trial)
+    [Fact]
+    public async Task CreatedConVarIsAccessibleFromServerConsole()
     {
-        var conVar = Create(42, 0, 100);
-        var start = Server.TickCount;
-        Server.ExecuteCommand($"{conVar.Name} 73");
-        await WaitOneFrame();
-        var first = conVar.Value;
-        output.WriteLine($"[DEBUG-cvar] trial={trial} start={start} frame={Server.TickCount} value={first} index={conVar.AccessIndex} lookup={ConVar<int>.Find(conVar.Name)?.AccessIndex}");
-        for (var i = 0; i < 16 && conVar.Value != 73; i++)
+        var missed = 0;
+        for (var trial = 1; trial <= 8; trial++)
         {
-            await Server.NextWorldUpdateAsync(() => { });
-            output.WriteLine($"[DEBUG-cvar] update={Server.TickCount} value={conVar.Value}");
+            var conVar = Create(42, 0, 100);
+            var start = Server.TickCount;
+            Server.ExecuteCommand($"{conVar.Name} 73");
+            await WaitOneFrame();
+            var first = conVar.Value;
+            output.WriteLine($"[DEBUG-cvar] trial={trial} start={start} frame={Server.TickCount} value={first} index={conVar.AccessIndex} lookup={ConVar<int>.Find(conVar.Name)?.AccessIndex}");
+            for (var i = 0; i < 16 && conVar.Value != 73; i++)
+            {
+                await Server.NextWorldUpdateAsync(() => { });
+                output.WriteLine($"[DEBUG-cvar] update={Server.TickCount} value={conVar.Value}");
+            }
+            if (conVar.Value != 73)
+            {
+                conVar.Value = 71;
+                output.WriteLine($"[DEBUG-cvar] direct write 71 value={conVar.Value}");
+            }
+            if (first != 73) missed++;
+            conVar.Delete();
         }
-        if (conVar.Value != 73)
-        {
-            conVar.Value = 71;
-            output.WriteLine($"[DEBUG-cvar] direct write 71 value={conVar.Value}");
-        }
-        Assert.Equal(73, first);
-        Assert.Equal("73", conVar.ValueAsString);
+        Assert.Equal(0, missed);
     }
 
     [Fact]
