@@ -81,8 +81,10 @@ internal record Entry(string Name, string Platform, string Kind, string Status, 
     {
         string field = Kind == "Signature" ? "signatures" : "offsets";
         var entry = current[Name]?[field];
-        if (entry?[Platform] is not { } repository || Kind == "Signature" && (string?)entry["library"] != "server")
+        if (entry?[Platform] is not { } repository)
             return this with { Status = "unchanged" };
+        if (Kind == "Signature" && !JsonNode.DeepEquals(entry["library"], "server"))
+            return this with { Status = "review", Reason = "repository signature requires the server library", Replacement = null };
 
         JsonNode? value = Kind == "Signature" ? JsonValue.Create(Replacement) : JsonValue.Create(After.FirstOrDefault()?.Slot);
         if (Status == "proposed" && JsonNode.DeepEquals(repository, value))

@@ -131,6 +131,21 @@ public class WorkflowTests : IDisposable
         Assert.Equal(slot, (int)current["Clear"]!["offsets"]!["linux"]!);
     }
 
+    [Fact]
+    public void UnchangedPinnedSlotStillChecksTheRepositoryAfterAPartialUpdate()
+    {
+        var pinned = JsonNode.Parse("""{"Clear":{"offsets":{"linux":6}}}""")!.AsObject();
+        var current = JsonNode.Parse("""{"Clear":{"offsets":{"linux":7}}}""")!.AsObject();
+        var report = new Analysis("linux", "old", "new", [],
+            [new("Clear", "Cache", "unchanged", 6, 6, 1, 6, null, "0x10", [new(6, "0x20", 1, 6, false)])]);
+
+        var entry = Assert.Single(report.Cases()).Merge(pinned, current, RepairTests.Image());
+
+        Assert.Equal("review", entry.Status);
+        Assert.False(entry.CanAdvance());
+        Assert.Equal(7, (int)current["Clear"]!["offsets"]!["linux"]!);
+    }
+
     [Theory]
     [InlineData("33 44", null)]
     [InlineData("55 66", "0 times")]
@@ -166,8 +181,7 @@ public class WorkflowTests : IDisposable
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"Read":{"signatures":{"library":"server","windows":"11"}}}""")]
-    [InlineData("""{"Read":{"signatures":{"library":"engine","linux":"11"}}}""")]
-    public void RemovedAndNonServerValuesDropOutOfReview(string json)
+    public void RemovedValuesDropOutOfReview(string json)
     {
         var pinned = JsonNode.Parse("""{"Read":{"signatures":{"library":"server","linux":"11"}}}""")!.AsObject();
         var current = JsonNode.Parse(json)!.AsObject();
@@ -175,6 +189,30 @@ public class WorkflowTests : IDisposable
         Assert.Equal("unchanged", entry.Status);
         Assert.True(entry.CanAdvance());
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), current));
+    }
+
+    [Theory]
+    [InlineData("""{"library":"server","linux":"33 44"}""", "unchanged")]
+    [InlineData("""{"library":"engine","linux":"33 44"}""", "review")]
+    [InlineData("""{"linux":"33 44"}""", "review")]
+    [InlineData("""{"library":"engine","linux":"11"}""", "review")]
+    public void OnlyTheServerLibraryCanAcceptAServerProposal(string signature, string expected)
+    {
+        var pinned = JsonNode.Parse("""{"Read":{"signatures":{"library":"server","linux":"11"}}}""")!.AsObject();
+        var current = pinned.DeepClone().AsObject();
+        current["Read"]!["signatures"] = JsonNode.Parse(signature);
+        var proposal = Example() with { Status = "proposed", Reason = null, Replacement = "33 44" };
+
+        var merged = proposal.Merge(pinned, current, RepairTests.Image([0x33, 0x44]));
+
+        Assert.Equal(expected, merged.Status);
+        Assert.Equal(expected == "unchanged", merged.CanAdvance());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(signature), current["Read"]!["signatures"]));
+        if (expected == "review")
+        {
+            Assert.Contains("library", merged.Reason);
+            Assert.Null(merged.Replacement);
+        }
     }
 
     [Fact]
