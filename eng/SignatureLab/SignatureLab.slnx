@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SignatureLab.Tests/SignatureLab.Tests.csproj" />
+  <Project Path="SignatureLab/SignatureLab.csproj" />
+</Solution>

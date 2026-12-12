@@ -1,0 +1,24 @@
+{
+  "vtables": {
+    "CCSPlayerController_ChangeTeam": "CCSPlayerController",
+    "CCSPlayerController_Respawn": "CCSPlayerController",
+    "CCSPlayer_ItemServices_GiveNamedItem": "CCSPlayer_ItemServices",
+    "CCSPlayer_ItemServices_DropActivePlayerWeapon": "CCSPlayer_ItemServices",
+    "CCSPlayer_ItemServices_RemoveWeapons": "CCSPlayer_ItemServices",
+    "CGameSceneNode_GetSkeletonInstance": "CGameSceneNode",
+    "CCSGameRules_FindPickerEntity": "CCSGameRules",
+    "CBasePlayerPawn_CommitSuicide": "CBasePlayerPawn",
+    "CBaseEntity_Teleport": "CBaseEntity",
+    "CBaseEntity_IsPlayerPawn": "CBaseEntity",
+    "SetStateChanged": "CBaseEntity",
+    "ISource2GameEntities::CheckTransmit": "CSource2GameEntities"
+  },
+  "globals": {
+    "windows": {
+      "CCSNavArea_IsValidNavMesh": {
+        "vtable": "CSource2Server",
+        "nearString": "Validating navmesh\n"
+      }
+    }
+  }
+}
