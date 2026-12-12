@@ -1,8 +1,6 @@
 name: Synchronize - Gamedata
 
 on:
-  push:
-    branches: [feat/0-sync-gamedata]
   schedule:
     - cron: "0 8 * * *"
   workflow_dispatch:
@@ -11,20 +9,6 @@ concurrency:
   group: sync-gamedata-${{ github.ref }}
 
 jobs:
-  check-branch:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '10.0.403'
-      - working-directory: eng/SignatureLab
-        run: dotnet test -c Release
   update-gamedata:
     if: github.repository == 'roflmuffin/CounterStrikeSharp' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
@@ -97,6 +81,7 @@ jobs:
           build=$(jq -er '.target | select(test("^[0-9]+$"))' "$report/comparison.json")
           echo "build=$build" >> "$GITHUB_OUTPUT"
           cat "$report/review.md" >> "$GITHUB_STEP_SUMMARY"
+          sed '/^## Review/,$d' "$report/review.md"
           if jq -e 'any(.entries[]; .status == "review")' "$report/comparison.json" >/dev/null; then
             echo "::warning::Some entries could not be resolved. See the job summary."
           fi
