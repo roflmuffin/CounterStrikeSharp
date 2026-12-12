@@ -7,7 +7,7 @@ using CounterStrikeSharp.API.Modules.Memory;
 using Moq;
 using Xunit;
 
-public class ListenerTests
+public class ListenerTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Fact]
     public async Task CanRegisterAndDeregisterListeners()
@@ -123,21 +123,47 @@ public class ListenerTests
         }
     }
 
-    [Fact]
-    public async Task Listener_ConVarChanged()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public async Task Listener_ConVarChanged(int trial)
     {
         var convar = new ConVar<float>($"css_itest_cvar_{Guid.NewGuid():N}", "Test ConVar", 0);
 
-        var mock = new Mock<Action>();
-        var methodCallback = FunctionReference.Create(() => { mock.Object.Invoke(); });
+        var matching = 0;
+        var other = 0;
+        var methodCallback = FunctionReference.Create((ushort index) =>
+        {
+            if (index == convar.AccessIndex) matching++;
+            else other++;
+        });
 
         try
         {
             NativeAPI.AddListener("OnConVarChanged", methodCallback);
             await WaitOneFrame();
+            var start = Server.TickCount;
             NativeAPI.IssueServerCommand($"{convar.Name} 1");
             await WaitOneFrame();
-            Assert.Single(mock.Invocations);
+            var first = matching + other;
+            output.WriteLine($"[DEBUG-cvar] trial={trial} start={start} frame={Server.TickCount} value={convar.Value} matching={matching} other={other} index={convar.AccessIndex} lookup={ConVar<float>.Find(convar.Name)?.AccessIndex}");
+            for (var i = 0; i < 16 && matching == 0; i++)
+            {
+                await Server.NextWorldUpdateAsync(() => { });
+                output.WriteLine($"[DEBUG-cvar] update={Server.TickCount} value={convar.Value} matching={matching} other={other}");
+            }
+            if (matching == 0)
+            {
+                convar.Value = 2;
+                output.WriteLine($"[DEBUG-cvar] direct write 2 value={convar.Value} matching={matching} other={other}");
+            }
+            Assert.Equal(1, first);
         }
         finally
         {

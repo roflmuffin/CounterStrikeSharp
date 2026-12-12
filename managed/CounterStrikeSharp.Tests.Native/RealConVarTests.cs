@@ -8,7 +8,7 @@ using Xunit;
 namespace NativeTestsPlugin;
 
 // These tests create only uniquely named test ConVars, never modifying server-owned settings.
-public class RealConVarTests : IDisposable
+public class RealConVarTests(Xunit.Abstractions.ITestOutputHelper output) : IDisposable
 {
     private readonly List<ConVarBase> _created = new();
 
@@ -401,13 +401,34 @@ public class RealConVarTests : IDisposable
         Assert.All(conVars, conVar => Assert.False(conVar.IsValid));
     }
 
-    [Fact]
-    public async Task CreatedConVarIsAccessibleFromServerConsole()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public async Task CreatedConVarIsAccessibleFromServerConsole(int trial)
     {
         var conVar = Create(42, 0, 100);
+        var start = Server.TickCount;
         Server.ExecuteCommand($"{conVar.Name} 73");
         await WaitOneFrame();
-        Assert.Equal(73, conVar.Value);
+        var first = conVar.Value;
+        output.WriteLine($"[DEBUG-cvar] trial={trial} start={start} frame={Server.TickCount} value={first} index={conVar.AccessIndex} lookup={ConVar<int>.Find(conVar.Name)?.AccessIndex}");
+        for (var i = 0; i < 16 && conVar.Value != 73; i++)
+        {
+            await Server.NextWorldUpdateAsync(() => { });
+            output.WriteLine($"[DEBUG-cvar] update={Server.TickCount} value={conVar.Value}");
+        }
+        if (conVar.Value != 73)
+        {
+            conVar.Value = 71;
+            output.WriteLine($"[DEBUG-cvar] direct write 71 value={conVar.Value}");
+        }
+        Assert.Equal(73, first);
         Assert.Equal("73", conVar.ValueAsString);
     }
 
