@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { authorize, isMaintainerRequest, report, resultSummary, versionSummary } = require('./smoke-test.cjs');
+const { parseMetamodVersion } = require('../../eng/smoke-version.cjs');
 
 const head = 'a'.repeat(40);
 const sha = 'c'.repeat(40);
@@ -207,11 +208,31 @@ test('rejects malformed or inconsistent artifact counts', () => {
 const version = {
   ClientVersion: '2000899', ServerVersion: '2000899', PatchVersion: '1.41.7.8',
   SourceRevision: '10948930', VersionDate: 'Aug 28 2026', VersionTime: '13:05:38',
+  MetamodVersion: '2.0.0-dev+1405',
 };
-test('reports the CS2 version from steam.inf fields', () => {
+test('extracts the running Metamod build from meta version', () => {
+  const response = [
+    ' Metamod:Source Version Information',
+    '    Metamod:Source version 2.0.0-dev+1405',
+    '    Plugin interface version: 17:14',
+  ].join('\r\n');
+  assert.equal(parseMetamodVersion(response), version.MetamodVersion);
+  assert.equal(parseMetamodVersion('Metamod:Source version 2.0.0\n'), '2.0.0');
+  assert.equal(parseMetamodVersion('Unknown command: meta'), null);
+  assert.equal(parseMetamodVersion('Metamod:Source version 2.0.0 @everyone'), null);
+});
+test('reports CS2 and Metamod versions together', () => {
   assert.match(versionSummary(version), /1\.41\.7\.8/);
   assert.match(versionSummary(version), /server 2000899/);
   assert.match(versionSummary(version), /10948930 — Aug 28 2026 13:05:38/);
+  assert.match(versionSummary(version), /Metamod:\*\* 2\.0\.0-dev\+1405/);
+});
+test('keeps CS2 details when the Metamod version is missing or invalid', () => {
+  for (const MetamodVersion of [undefined, null, ['2.0.0'], '2.0.0\n@everyone', '2.0.0[link](url)', '2.0.0' + '1'.repeat(100)]) {
+    const text = versionSummary({ ...version, MetamodVersion });
+    assert.match(text, /1\.41\.7\.8/);
+    assert.match(text, /Metamod:\*\* unavailable/);
+  }
 });
 test('never renders arbitrary server-controlled Markdown', () => {
   assert.throws(() => versionSummary({ ...version, PatchVersion: '[click](https://example.org)' }));
@@ -254,6 +275,9 @@ for (const scenario of ['success', 'manual-dispatch', 'schedule', 'new-head', 'n
       input.github.rest.issues.updateComment = async (args) => { published.comment = args; };
       input.core.summary = { addRaw(text) { published.summary = text; return this; }, async write() {} };
       await report(input);
+      if (['success', 'manual-dispatch', 'schedule'].includes(scenario)) {
+        assert.ok(published.summary.includes(version.MetamodVersion));
+      }
       if (scenario === 'schedule') {
         assert.equal(published.check, undefined);
         assert.equal(published.comment, undefined);
@@ -273,7 +297,11 @@ for (const scenario of ['success', 'manual-dispatch', 'schedule', 'new-head', 'n
       assert.match(published.comment.body, /actions\/runs\/123/);
       if (scenario === 'new-head' || scenario === 'new-base') assert.match(published.comment.body, /base has changed/);
       if (scenario === 'wrong-commit') assert.equal(input.calls.at(-1)[0], 'failed');
-      if (scenario === 'success') assert.match(published.comment.body, /CS2:\*\* 1\.41\.7\.8/);
+      if (scenario === 'success') {
+        assert.match(published.comment.body, /CS2:\*\* 1\.41\.7\.8/);
+        assert.ok(published.comment.body.includes(version.MetamodVersion));
+        assert.ok(published.check.output.summary.includes(version.MetamodVersion));
+      }
       if (scenario === 'timeout') assert.match(published.comment.body, /No valid, complete native test report/);
     } finally {
       process.chdir(originalCwd);

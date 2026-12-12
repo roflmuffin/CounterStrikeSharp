@@ -4,6 +4,7 @@
 // on the runner that holds server credentials. Unlike run-benchmarks.ts, no .env
 // is loaded and a fresh native build is mandatory.
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { parseMetamodVersion, versionSummary } from "./smoke-version.cjs";
 
 const timeout = z.coerce.number().int().positive().max(1800);
 const remotePath = z.string().regex(/^\/[a-zA-Z0-9_./-]+$/);
@@ -147,7 +148,9 @@ const counterStrike = z.object({
     VersionDate: z.string().regex(/^[a-zA-Z0-9 ,/-]+$/),
     VersionTime: z.string().regex(/^[0-9:]+$/),
 }).parse(steamInfo);
-await Deno.writeTextFile(`${results}/server-version.json`, JSON.stringify(counterStrike, null, 2) + "\n");
+const metamodVersion = parseMetamodVersion(await consoleCommand("meta version").catch(() => ""));
+const serverVersion = { ...counterStrike, MetamodVersion: metamodVersion };
+await Deno.writeTextFile(`${results}/server-version.json`, JSON.stringify(serverVersion, null, 2) + "\n");
 
 console.log("Running all non-benchmark native tests…");
 try {
@@ -185,7 +188,7 @@ await poll(config.GS_TEST_TIMEOUT, "Waiting for a complete report", async () => 
 if (!report) throw new Error("No report received");
 await Deno.writeTextFile(
     `${results}/smoke-results.json`,
-    JSON.stringify({ ...report, testedCommit: config.SMOKE_COMMIT, counterStrike }, null, 2) + "\n",
+    JSON.stringify({ ...report, testedCommit: config.SMOKE_COMMIT, counterStrike, metamodVersion }, null, 2) + "\n",
 );
 await Deno.remove(`${results}/smoke-results.pending.json`);
 const success = report.passed > 0 && report.failed === 0 && report.errors.length === 0;
@@ -193,8 +196,7 @@ const summary = `### Native smoke test: ${success ? "passed" : "failed"}\n\n` +
     (config.SMOKE_COMMIT ? `**Tested commit:** ${config.SMOKE_COMMIT}\n\n` : "") +
     `${report.total} tests: **${report.passed} passed**, **${report.failed} failed**, **${report.skipped} skipped**.\n\n` +
     `Runner/cleanup errors: ${report.errors.length}. Benchmarks excluded.\n\n` +
-    `**CS2:** ${counterStrike.PatchVersion} (server ${counterStrike.ServerVersion}, client ${counterStrike.ClientVersion})\n\n` +
-    `**Source revision:** ${counterStrike.SourceRevision} — ${counterStrike.VersionDate} ${counterStrike.VersionTime}\n`;
+    versionSummary(serverVersion) + "\n";
 await Deno.writeTextFile(`${results}/smoke-results.md`, summary);
 console.log(summary);
 if (!success) Deno.exit(1);

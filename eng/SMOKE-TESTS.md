@@ -20,9 +20,9 @@ The workflow attaches a **Game server smoke test** check to the PR head.
 Build & Publish checks out GitHub's temporary merge of that head into the base
 branch, including for fork PRs. The report shows both the PR head and the
 merge commit that ran on the server. It links to the source build and the smoke
-run. Results include pass/fail/skip counts and the CS2
-patch, server/client versions, source revision and build date/time from the
-server's `/game/csgo/steam.inf`.
+run. Results include pass/fail/skip counts, the running Metamod version and
+the CS2 patch, server/client versions, source revision and build date/time
+from the server's `/game/csgo/steam.inf`.
 
 Each request gets its own reply and check. If the PR or base changes during the run, the
 reply warns that the result is outdated. Post another `/smoke-test` to test the
@@ -108,6 +108,8 @@ do not broadly allow arbitrary PR branches to use this environment.
 - Stop the game server, deploy the native binaries/configs and replace the API
   and test-plugin directories, then start the server and wait for RCON.
 - Read `steam.inf` **after startup**, since the panel may update CS2 on startup.
+  Query `meta version` over RCON for the loaded Metamod build. If the version
+  is missing or invalid, report `unavailable` and continue testing.
 - Run `css_smoke_test <unique-run-id>` through RCON. The native plugin discovers
   all tests, excluding `Category=Benchmark` and benchmark-named classes/methods.
   Add `[Trait("Category", "Benchmark")]` to any new benchmark classes.
@@ -118,8 +120,10 @@ do not broadly allow arbitrary PR branches to use this environment.
 
 Artifacts include individual native test outcomes and failure messages/stack
 traces (`smoke-results.json`), a Markdown summary, the original `steam.inf` and
-parsed `server-version.json`. The linked Build & Publish run holds the managed unit-test
-TRX results.
+parsed `server-version.json`. The Metamod version is stored as `MetamodVersion`
+in `server-version.json` and `metamodVersion` in `smoke-results.json`. Both use
+`null` when unavailable. The linked Build & Publish run holds the managed
+unit-test TRX results.
 
 The shared server is serialized across PRs and scheduled runs with `cancel-in-progress: false`.
 GitHub keeps only one pending job per concurrency group, so a newer queued job

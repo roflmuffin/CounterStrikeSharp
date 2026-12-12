@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { versionSummary } = require('../../eng/smoke-version.cjs');
 
 const checkName = 'Game server smoke test';
 const runUrl = (context, id = context.runId) => `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${id}`;
@@ -123,24 +124,6 @@ function resultSummary(report) {
   };
 }
 
-function versionSummary(version) {
-  // Only render bounded, validated values. Raw steam.inf is also an artifact.
-  const patterns = {
-    PatchVersion: /^\d+(\.\d+)+$/,
-    ServerVersion: /^\d+$/,
-    ClientVersion: /^\d+$/,
-    SourceRevision: /^\d+$/,
-    VersionDate: /^[a-zA-Z0-9 ,/-]+$/,
-    VersionTime: /^[0-9:]+$/,
-  };
-  if (!Object.entries(patterns).every(([key, pattern]) =>
-    typeof version[key] === 'string' && version[key].length <= 100 && pattern.test(version[key]))) {
-    throw new Error('Invalid CS2 version');
-  }
-  return `**CS2:** ${version.PatchVersion} (server ${version.ServerVersion}, client ${version.ClientVersion})\n\n` +
-    `**Source revision:** ${version.SourceRevision} — ${version.VersionDate} ${version.VersionTime}`;
-}
-
 async function report({ github, context, core }) {
   const env = process.env;
   let success = Boolean(env.BUILD_ID) && env.SMOKE_RESULT === 'success';
@@ -159,7 +142,7 @@ async function report({ github, context, core }) {
     text += `\n\n${versionSummary(readJson('smoke-results/server-version.json'))}`;
   } catch {
     success = false;
-    text += '\n\nCS2 version unavailable (the server may not have reached the test stage).';
+    text += '\n\nCS2 and Metamod versions unavailable (the server may not have reached the test stage).';
   }
   const conclusion = success ? 'success' : env.SMOKE_RESULT === 'cancelled' ? 'cancelled' : 'failure';
   const title = `${checkName}: ${conclusion === 'success' ? 'passed' : conclusion}`;
