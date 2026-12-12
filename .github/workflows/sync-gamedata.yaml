@@ -1,0 +1,132 @@
+name: Synchronize - Gamedata
+
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-gamedata-${{ github.ref }}
+
+jobs:
+  update-gamedata:
+    if: github.repository == 'roflmuffin/CounterStrikeSharp' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      BASELINE: eng/SignatureLab/baseline.csv
+      GAMEDATA: configs/addons/counterstrikesharp/gamedata/gamedata.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.403'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Read the baseline and its paired gamedata
+        id: baseline
+        run: |
+          build=$(awk -F, 'NR == 2 { print $1 }' "$BASELINE")
+          [[ "$build" =~ ^[0-9]+$ ]]
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          revision=$(git log -1 --format=%H -- "$BASELINE")
+          test -n "$revision"
+          git show "$revision:$GAMEDATA" > "$RUNNER_TEMP/reference.json"
+      - name: Restore baseline libraries
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: eng/SignatureLab/servers/${{ steps.baseline.outputs.build }}
+          key: cs2-servers-${{ hashFiles('eng/SignatureLab/baseline.csv') }}
+      - name: Install and verify DepotDownloader and Ghidra
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o depot.zip https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+          curl -fsSL --retry 3 -o ghidra.zip https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip
+          echo 'a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  depot.zip' | sha256sum -c -
+          echo '2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67  ghidra.zip' | sha256sum -c -
+          unzip -q depot.zip -d depot
+          unzip -q ghidra.zip
+          chmod +x depot/DepotDownloader
+          echo "DEPOT_DOWNLOADER=$PWD/depot/DepotDownloader" >> "$GITHUB_ENV"
+          echo "GHIDRA_HOME=$PWD/ghidra_12.2_PUBLIC" >> "$GITHUB_ENV"
+      - name: Install and verify optional BinDiff 8 fallback
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o bindiff.deb https://github.com/google/bindiff/releases/download/v8/bindiff_8_amd64.deb
+          echo '821990e3974a9df6733794370e485486ac276ba5d777a06b4ebe575f092f4dda  bindiff.deb' | sha256sum -c -
+          dpkg-deb -x bindiff.deb bindiff
+          command -v sqlite3 || sudo apt-get install -y sqlite3
+          test -x bindiff/opt/bindiff/bin/bindiff
+          echo "BINDIFF=$PWD/bindiff/opt/bindiff/bin/bindiff" >> "$GITHUB_ENV"
+      - name: Test matcher and update workflow
+        working-directory: eng/SignatureLab
+        run: dotnet test -c Release
+      - name: Compare the public build with the repository baseline
+        working-directory: eng/SignatureLab
+        run: |
+          status=0
+          dotnet SignatureLab/bin/Release/net10.0/SignatureLab.dll update reports/current "$RUNNER_TEMP/reference.json" || status=$?
+          if (( status > 1 )); then exit "$status"; fi
+          test -s reports/current/comparison.json
+
+      - name: Resolve ambiguous candidates
+        working-directory: eng/SignatureLab
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: dotnet SignatureLab/bin/Release/net10.0/SignatureLab.dll decide reports/current
+
+      - name: Check for gamedata or baseline changes
+        id: changes
+        run: |
+          report=eng/SignatureLab/reports/current
+          build=$(jq -er '.target | select(test("^[0-9]+$"))' "$report/comparison.json")
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          cat "$report/review.md" >> "$GITHUB_STEP_SUMMARY"
+          sed '/^## Review/,$d' "$report/review.md"
+          if jq -e 'any(.entries[]; .status == "review")' "$report/comparison.json" >/dev/null; then
+            echo "::warning::Some entries could not be resolved. See the job summary."
+          fi
+          cp "$report/gamedata.proposed.json" "$GAMEDATA"
+          if jq -e '.advance == true' "$report/comparison.json" >/dev/null; then
+            cp "$report/manifests.csv" "$BASELINE"
+            if ! git diff --quiet -- "$BASELINE"; then
+              echo "baseline_changed=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          if git diff --quiet -- "$GAMEDATA" "$BASELINE"; then
+            echo "::notice::No gamedata or baseline changes. No PR will be created."
+          else
+            git diff --check -- "$GAMEDATA" "$BASELINE"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache the verified libraries for the next baseline
+        if: steps.changes.outputs.baseline_changed == 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: eng/SignatureLab/servers/${{ steps.changes.outputs.build }}
+          key: cs2-servers-${{ hashFiles('eng/SignatureLab/baseline.csv') }}
+
+      - name: Create Pull Request
+        if: github.ref == 'refs/heads/main' && steps.changes.outputs.has_changes == 'true'
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ secrets.AUTOMATED_PR_PAT }}
+          author: ${{ github.actor }} <${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com>
+          commit-message: "fix: synchronize gamedata with CS2 build ${{ steps.changes.outputs.build }}"
+          title: "fix: Update gamedata for CS2 build ${{ steps.changes.outputs.build }}"
+          body-path: eng/SignatureLab/reports/current/review.md
+          add-paths: |
+            ${{ env.GAMEDATA }}
+            ${{ env.BASELINE }}
+          branch: chore/automated/gamedata-update
+          delete-branch: true
