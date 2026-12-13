@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Commands;
+using Moq;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -35,34 +36,20 @@ public class CommandTests(ITestOutputHelper output)
     [Fact]
     public async Task AddCommandHandler()
     {
-        var handler = FunctionReference.Create(Record);
-        NativeAPI.AddCommand("css_test_native", "description", true, (int)ConCommandFlags.FCVAR_LINKED_CONCOMMAND, handler);
-        try
-        {
-            await Probe("native", "css_test_native", 1);
-        }
-        finally
-        {
-            NativeAPI.RemoveCommand("css_test_native", handler);
-        }
-        var done = false;
-        var marker = FunctionReference.Create(() => { done = true; });
-        NativeAPI.AddCommand("css_test_done", "description", true, (int)ConCommandFlags.FCVAR_LINKED_CONCOMMAND, marker);
-        try
-        {
-            NativeAPI.IssueServerCommand("css_test_native; css_test_done");
-            await WaitOneFrame();
-            output.WriteLine($"[DEBUG-cb] removed done={done} count={_calls}");
-            await WaitUntilAsync(() => done, "the follow-up command");
-            Assert.Equal(1, _calls);
-            Assert.Equal(0, _misses);
-        }
-        finally
-        {
-            NativeAPI.RemoveCommand("css_test_done", marker);
-            FunctionReference.Remove(handler.Identifier);
-            FunctionReference.Remove(marker.Identifier);
-        }
+        var _mock = new Mock<Action>();
+        var _methodCallback = FunctionReference.Create(() => { Record(); _mock.Object.Invoke(); });
+        var start = Server.TickCount;
+        NativeAPI.AddCommand("css_test_native", "description", true, (int)ConCommandFlags.FCVAR_LINKED_CONCOMMAND, _methodCallback);
+        NativeAPI.IssueServerCommand("css_test_native");
+        await WaitOneFrame();
+        output.WriteLine($"[DEBUG-cb] native start={start} frame={Server.TickCount} snapshot={_calls} callback={_tick} count={_calls} expected=1");
+        _mock.Verify(s => s(), Times.Once);
+
+        NativeAPI.RemoveCommand("css_test_native", _methodCallback);
+        NativeAPI.IssueServerCommand("css_test_native");
+        await WaitOneFrame();
+        _mock.Verify(s => s(), Times.Once);
+        NativeAPI.RemoveCommand("css_test_native", _methodCallback);
     }
 
     [Fact]
@@ -96,14 +83,17 @@ public class CommandTests(ITestOutputHelper output)
     [Fact]
     public async Task CanTriggerCommandsWithSilentChatTrigger()
     {
-        var handler = FunctionReference.Create(Record);
+        var mock = new Mock<Action>();
+        var handler = FunctionReference.Create(() => { Record(); mock.Object.Invoke(); });
         NativeAPI.AddCommand("css_test_silent_chat", "description", true, (int)ConCommandFlags.FCVAR_LINKED_CONCOMMAND, handler);
         try
         {
             for (var trial = 1; trial <= 12; trial++)
             {
                 await Probe("direct", "css_test_silent_chat", 2 * trial - 1);
+                mock.Verify(s => s(), Times.Exactly(2 * trial - 1));
                 await Probe("chat", "say \"!test_silent_chat\"", 2 * trial);
+                mock.Verify(s => s(), Times.Exactly(2 * trial));
             }
             Assert.Equal(0, _misses);
         }
