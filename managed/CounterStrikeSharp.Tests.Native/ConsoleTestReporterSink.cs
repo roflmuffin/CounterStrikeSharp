@@ -60,7 +60,8 @@ public class ConsoleTestReporterSink : LongLivedMarshalByRefObject, IMessageSink
                 // A test has passed
                 case ITestPassed passed:
                     Interlocked.Increment(ref _passed);
-                    _tests.Add(new { name = passed.Test.DisplayName, outcome = "passed", durationSeconds = passed.ExecutionTime });
+                    _tests.Add(new { name = passed.Test.DisplayName, outcome = "passed", durationSeconds = passed.ExecutionTime,
+                        trace = passed.Output?.StartsWith("[DEBUG-cb]") == true ? passed.Output : null });
                     AnsiConsole.MarkupLineInterpolated($"[underline green][[PASS]][/] [green]{passed.Test.DisplayName}[/]");
                     break;
 
@@ -68,7 +69,8 @@ public class ConsoleTestReporterSink : LongLivedMarshalByRefObject, IMessageSink
                 case ITestFailed failed:
                     Interlocked.Increment(ref _failed);
                     _tests.Add(new { name = failed.Test.DisplayName, outcome = "failed", durationSeconds = failed.ExecutionTime,
-                        messages = failed.Messages, stackTraces = failed.StackTraces });
+                        messages = failed.Messages, stackTraces = failed.StackTraces,
+                        trace = failed.Output?.StartsWith("[DEBUG-cb]") == true ? failed.Output : null });
                     AnsiConsole.MarkupLineInterpolated($"[underline red][[FAIL]][/] [red]{failed.Test.DisplayName}[/]");
                     AnsiConsole.WriteLine($"\tReason: {failed.ExceptionTypes[0]} - {failed.Messages[0]}");
                     AnsiConsole.WriteLine(IndentStackTrace(failed.StackTraces[0] ?? "No stack trace available."));

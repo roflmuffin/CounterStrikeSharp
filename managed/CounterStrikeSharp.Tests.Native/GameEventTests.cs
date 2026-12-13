@@ -6,45 +6,78 @@ using Xunit;
 
 namespace NativeTestsPlugin;
 
-public class GameEventTests
+public class GameEventTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Fact]
     public async Task CanRegisterAndDeregisterEventHandlers()
     {
-        int callCount = 0;
-        var callback = FunctionReference.Create((EventPlayerConnect @event) =>
+        var observed = 0;
+        var adds = 0;
+        var calls = 0;
+        var valid = 0;
+        var misses = 0;
+        var addTick = 0;
+        var eventTick = 0;
+        var callback = FunctionReference.Create((EventPlayerConnect e) =>
         {
-            Assert.NotNull(@event);
-            Assert.NotEmpty(@event.Name);
-            Assert.True(@event.Bot);
-            callCount++;
+            calls++;
+            if (e != null && !string.IsNullOrEmpty(e.Name) && e.Bot) valid++;
         });
+        var observer = FunctionReference.Create(() => { observed++; eventTick = Server.TickCount; });
+        var add = FunctionReference.Create(() => { adds++; addTick = Server.TickCount; });
+        async Task Probe(int expected)
+        {
+            var start = Server.TickCount;
+            NativeAPI.IssueServerCommand("bot_kick");
+            NativeAPI.IssueServerCommand("bot_add");
+            await WaitOneFrame();
+            await WaitOneFrame();
+            var frame = Server.TickCount;
+            var snapshot = observed;
+            if (snapshot != expected) misses++;
+            for (var i = 0; i < 128 && (observed < expected || adds < expected); i++)
+                await Server.NextWorldUpdateAsync(() => { });
+            output.WriteLine($"[DEBUG-cb] connect start={start} frame={frame} snapshot={snapshot} add={addTick} adds={adds} callback={eventTick} count={observed} expected={expected} calls={calls} valid={valid}");
+            Assert.Equal(expected, observed);
+        }
 
+        NativeAPI.AddCommandListener("bot_add", add, true);
         try
         {
             NativeAPI.IssueServerCommand("bot_quota 0; bot_quota_mode normal");
             await WaitOneFrame();
-
-            NativeAPI.HookEvent("player_connect", callback, true);
-
-            // Test hooking
-            NativeAPI.IssueServerCommand("bot_kick");
-            NativeAPI.IssueServerCommand("bot_add");
-            await WaitOneFrame();
-            await WaitOneFrame();
-
-            Assert.Equal(1, callCount);
-            NativeAPI.UnhookEvent("player_connect", callback, true);
-
-            // Test unhooking
-            NativeAPI.IssueServerCommand("bot_kick");
-            NativeAPI.IssueServerCommand("bot_add");
-            await WaitOneFrame();
-            await WaitOneFrame();
-            Assert.Equal(1, callCount);
+            NativeAPI.HookEvent("player_connect", observer, true);
+            try
+            {
+                for (var trial = 1; trial <= 10; trial++)
+                {
+                    NativeAPI.HookEvent("player_connect", callback, true);
+                    try
+                    {
+                        await Probe(2 * trial - 1);
+                        Assert.Equal(trial, calls);
+                        Assert.Equal(trial, valid);
+                    }
+                    finally
+                    {
+                        NativeAPI.UnhookEvent("player_connect", callback, true);
+                    }
+                    await Probe(2 * trial);
+                    Assert.Equal(trial, calls);
+                }
+                Assert.Equal(0, misses);
+            }
+            finally
+            {
+                NativeAPI.UnhookEvent("player_connect", observer, true);
+            }
         }
         finally
         {
+            NativeAPI.RemoveCommandListener("bot_add", add, true);
+            FunctionReference.Remove(add.Identifier);
+            FunctionReference.Remove(observer.Identifier);
+            FunctionReference.Remove(callback.Identifier);
             NativeAPI.IssueServerCommand("bot_quota 5");
         }
     }
