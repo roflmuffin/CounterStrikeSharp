@@ -14,7 +14,6 @@ public class MapChangeCollectionOrderer : ITestCollectionOrderer
 
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> testCollections)
     {
-        return _default.OrderTestCollections(testCollections).OrderBy(collection =>
-            collection.DisplayName.Contains("NativeTestsPlugin.CommandTests") ? -1 : collection.DisplayName == "MapChange" ? 1 : 0);
+        return _default.OrderTestCollections(testCollections).OrderBy(collection => collection.DisplayName == "MapChange" ? 1 : 0);
     }
 }

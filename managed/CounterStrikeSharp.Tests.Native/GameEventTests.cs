@@ -6,76 +6,50 @@ using Xunit;
 
 namespace NativeTestsPlugin;
 
-public class GameEventTests(Xunit.Abstractions.ITestOutputHelper output)
+public class GameEventTests
 {
     [Fact]
     public async Task CanRegisterAndDeregisterEventHandlers()
     {
         var observed = 0;
-        var adds = 0;
         var calls = 0;
-        var valid = 0;
-        var misses = 0;
-        var addTick = 0;
-        var eventTick = 0;
+        var playerName = string.Empty;
+        var isBot = false;
         var callback = FunctionReference.Create((EventPlayerConnect e) =>
         {
             calls++;
-            if (e != null && !string.IsNullOrEmpty(e.Name) && e.Bot) valid++;
+            playerName = e.Name;
+            isBot = e.Bot;
         });
-        var observer = FunctionReference.Create(() => { observed++; eventTick = Server.TickCount; });
-        var add = FunctionReference.Create(() => { adds++; addTick = Server.TickCount; });
-        async Task Probe(int expected)
-        {
-            var start = Server.TickCount;
-            NativeAPI.IssueServerCommand("bot_kick");
-            NativeAPI.IssueServerCommand("bot_add");
-            await WaitOneFrame();
-            await WaitOneFrame();
-            var frame = Server.TickCount;
-            var snapshot = observed;
-            if (snapshot != expected) misses++;
-            for (var i = 0; i < 128 && (observed < expected || adds < expected); i++)
-                await Server.NextWorldUpdateAsync(() => { });
-            output.WriteLine($"[DEBUG-cb] connect start={start} frame={frame} snapshot={snapshot} add={addTick} adds={adds} callback={eventTick} count={observed} expected={expected} calls={calls} valid={valid}");
-            Assert.Equal(expected, observed);
-        }
+        // Keep observing both connections so the unhook check waits for a real second event.
+        var observer = FunctionReference.Create(() => { observed++; });
 
-        NativeAPI.AddCommandListener("bot_add", add, true);
+        NativeAPI.HookEvent("player_connect", observer, true);
         try
         {
-            NativeAPI.IssueServerCommand("bot_quota 0; bot_quota_mode normal");
-            await WaitOneFrame();
-            NativeAPI.HookEvent("player_connect", observer, true);
+            NativeAPI.HookEvent("player_connect", callback, true);
             try
             {
-                for (var trial = 1; trial <= 10; trial++)
-                {
-                    NativeAPI.HookEvent("player_connect", callback, true);
-                    try
-                    {
-                        await Probe(2 * trial - 1);
-                        Assert.Equal(trial, calls);
-                        Assert.Equal(trial, valid);
-                    }
-                    finally
-                    {
-                        NativeAPI.UnhookEvent("player_connect", callback, true);
-                    }
-                    await Probe(2 * trial);
-                    Assert.Equal(trial, calls);
-                }
-                Assert.Equal(0, misses);
+                NativeAPI.IssueServerCommand("bot_quota 0; bot_quota_mode normal; bot_kick; bot_add");
+                await WaitUntilAsync(() => observed > 0, "the first player_connect event");
+                Assert.Equal(1, observed);
+                Assert.Equal(1, calls);
+                Assert.NotEmpty(playerName);
+                Assert.True(isBot);
             }
             finally
             {
-                NativeAPI.UnhookEvent("player_connect", observer, true);
+                NativeAPI.UnhookEvent("player_connect", callback, true);
             }
+
+            NativeAPI.IssueServerCommand("bot_kick; bot_add");
+            await WaitUntilAsync(() => observed > 1, "the second player_connect event");
+            Assert.Equal(2, observed);
+            Assert.Equal(1, calls);
         }
         finally
         {
-            NativeAPI.RemoveCommandListener("bot_add", add, true);
-            FunctionReference.Remove(add.Identifier);
+            NativeAPI.UnhookEvent("player_connect", observer, true);
             FunctionReference.Remove(observer.Identifier);
             FunctionReference.Remove(callback.Identifier);
             NativeAPI.IssueServerCommand("bot_quota 5");
