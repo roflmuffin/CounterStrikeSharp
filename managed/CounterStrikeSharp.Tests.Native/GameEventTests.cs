@@ -11,40 +11,47 @@ public class GameEventTests
     [Fact]
     public async Task CanRegisterAndDeregisterEventHandlers()
     {
-        int callCount = 0;
-        var callback = FunctionReference.Create((EventPlayerConnect @event) =>
+        var observed = 0;
+        var calls = 0;
+        var playerName = string.Empty;
+        var isBot = false;
+        var callback = FunctionReference.Create((EventPlayerConnect e) =>
         {
-            Assert.NotNull(@event);
-            Assert.NotEmpty(@event.Name);
-            Assert.True(@event.Bot);
-            callCount++;
+            calls++;
+            playerName = e.Name;
+            isBot = e.Bot;
         });
+        // Keep observing both connections so the unhook check waits for a real second event.
+        var observer = FunctionReference.Create(() => { observed++; });
 
+        NativeAPI.HookEvent("player_connect", observer, true);
         try
         {
-            NativeAPI.IssueServerCommand("bot_quota 0; bot_quota_mode normal");
-            await WaitOneFrame();
-
             NativeAPI.HookEvent("player_connect", callback, true);
+            try
+            {
+                NativeAPI.IssueServerCommand("bot_quota 0; bot_quota_mode normal; bot_kick; bot_add");
+                await WaitUntilAsync(() => observed > 0, "the first player_connect event");
+                Assert.Equal(1, observed);
+                Assert.Equal(1, calls);
+                Assert.NotEmpty(playerName);
+                Assert.True(isBot);
+            }
+            finally
+            {
+                NativeAPI.UnhookEvent("player_connect", callback, true);
+            }
 
-            // Test hooking
-            NativeAPI.IssueServerCommand("bot_kick");
-            NativeAPI.IssueServerCommand("bot_add");
-            await WaitOneFrame();
-            await WaitOneFrame();
-
-            Assert.Equal(1, callCount);
-            NativeAPI.UnhookEvent("player_connect", callback, true);
-
-            // Test unhooking
-            NativeAPI.IssueServerCommand("bot_kick");
-            NativeAPI.IssueServerCommand("bot_add");
-            await WaitOneFrame();
-            await WaitOneFrame();
-            Assert.Equal(1, callCount);
+            NativeAPI.IssueServerCommand("bot_kick; bot_add");
+            await WaitUntilAsync(() => observed > 1, "the second player_connect event");
+            Assert.Equal(2, observed);
+            Assert.Equal(1, calls);
         }
         finally
         {
+            NativeAPI.UnhookEvent("player_connect", observer, true);
+            FunctionReference.Remove(observer.Identifier);
+            FunctionReference.Remove(callback.Identifier);
             NativeAPI.IssueServerCommand("bot_quota 5");
         }
     }

@@ -128,20 +128,24 @@ public class ListenerTests
     {
         var convar = new ConVar<float>($"css_itest_cvar_{Guid.NewGuid():N}", "Test ConVar", 0);
 
-        var mock = new Mock<Action>();
-        var methodCallback = FunctionReference.Create(() => { mock.Object.Invoke(); });
+        var changes = 0;
+        var methodCallback = FunctionReference.Create((ushort index) =>
+        {
+            if (index == convar.AccessIndex) changes++;
+        });
 
         try
         {
             NativeAPI.AddListener("OnConVarChanged", methodCallback);
-            await WaitOneFrame();
             NativeAPI.IssueServerCommand($"{convar.Name} 1");
-            await WaitOneFrame();
-            Assert.Single(mock.Invocations);
+            await WaitUntilAsync(() => changes > 0, $"OnConVarChanged for {convar.Name}");
+            Assert.Equal(1, changes);
+            Assert.Equal(1f, convar.Value);
         }
         finally
         {
             NativeAPI.RemoveListener("OnConVarChanged", methodCallback);
+            FunctionReference.Remove(methodCallback.Identifier);
             convar.Delete();
         }
     }

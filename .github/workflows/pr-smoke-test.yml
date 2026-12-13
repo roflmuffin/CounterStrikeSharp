@@ -1,0 +1,168 @@
+name: PR smoke test
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number to test (latest head commit)"
+        required: true
+        type: string
+  issue_comment:
+    types: [created]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  authorize:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request && startsWith(github.event.comment.body, '/smoke-test'))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: write
+    outputs:
+      approved: ${{ steps.request.outputs.approved }}
+      head_sha: ${{ steps.request.outputs.head_sha }}
+      sha: ${{ steps.request.outputs.sha }}
+      build_id: ${{ steps.request.outputs.build_id }}
+      version: ${{ steps.request.outputs.version }}
+      check_id: ${{ steps.request.outputs.check_id }}
+      comment_id: ${{ steps.request.outputs.comment_id }}
+    steps:
+      # Comments use default-branch automation; manual dispatch uses the
+      # maintainer-selected workflow ref. Neither follows the PR head for scripts.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/github-script@v9
+        id: request
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        with:
+          script: |
+            await require('./.github/scripts/smoke-test.cjs').authorize({ github, context, core });
+
+  smoke:
+    needs: authorize
+    if: needs.authorize.outputs.approved == 'true' && needs.authorize.outputs.build_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    environment: smoke-test
+    # One dedicated server: never deploy two PRs at once, or cancel an active run
+    # just because a new request arrives. GitHub may replace older pending jobs.
+    concurrency:
+      group: game-server-smoke-test
+      cancel-in-progress: false
+    steps:
+      - name: Check out the workflow commit, NOT the target PR
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # A failed-job rerun may reuse authorize's outputs, so recheck permissions
+      # here before exposing secrets or touching the server.
+      - uses: actions/github-script@v9
+        if: github.event_name != 'schedule'
+        env:
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        with:
+          script: |
+            const { isMaintainerRequest } = require('./.github/scripts/smoke-test.cjs');
+            if (!await isMaintainerRequest({ github, context })) {
+              throw new Error('Only maintainers/admins may deploy a smoke test, including reruns.');
+            }
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Install deployment client
+        run: sudo apt-get update && sudo apt-get install -y lftp
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.authorize.outputs.build_id }}
+          name: counterstrikesharp-linux-${{ needs.authorize.outputs.version }}
+          path: payload/native
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.authorize.outputs.build_id }}
+          name: counterstrikesharp-api-${{ needs.authorize.outputs.version }}
+          path: api-build
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.authorize.outputs.build_id }}
+          name: counterstrikesharp-native-tests-${{ needs.authorize.outputs.sha }}-${{ needs.authorize.outputs.version }}
+          path: payload/plugin
+      - run: mv api-build/net10.0/publish payload/api
+      - name: Deploy and run the non-benchmark suite
+        env:
+          SMOKE_COMMIT: ${{ needs.authorize.outputs.sha }}
+          GS_HOST: ${{ secrets.GS_HOST }}
+          GS_PORT: ${{ secrets.GS_PORT }}
+          GS_PASS: ${{ secrets.GS_PASS }}
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_USER: ${{ secrets.SFTP_USER }}
+          SFTP_PASS: ${{ secrets.SFTP_PASS }}
+          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
+          PTERO_URL: ${{ secrets.PTERO_URL }}
+          PTERO_API_KEY: ${{ secrets.PTERO_API_KEY }}
+          PTERO_SERVER_ID: ${{ secrets.PTERO_SERVER_ID }}
+          GS_ADDON_DIR: ${{ vars.GS_ADDON_DIR || '/game/csgo/addons/counterstrikesharp' }}
+          GS_STEAM_INF: ${{ vars.GS_STEAM_INF || '/game/csgo/steam.inf' }}
+          GS_RESTART_TIMEOUT: ${{ vars.GS_RESTART_TIMEOUT || '120' }}
+          GS_TEST_TIMEOUT: ${{ vars.GS_TEST_TIMEOUT || '600' }}
+        run: |
+          test -n "$SFTP_KNOWN_HOSTS" || { echo 'SFTP_KNOWN_HOSTS is required'; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SFTP_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          chmod +x eng/rcon
+          deno run --allow-run --allow-read --allow-env --allow-net --allow-write eng/run-smoke-tests.ts payload TestResults/Smoke
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-results
+          overwrite: true
+          path: TestResults/Smoke/
+
+  report:
+    needs: [authorize, smoke]
+    if: always() && needs.authorize.outputs.approved == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: smoke-results
+          path: smoke-results
+      - uses: actions/github-script@v9
+        env:
+          TESTED_SHA: ${{ needs.authorize.outputs.sha }}
+          CHECK_ID: ${{ needs.authorize.outputs.check_id }}
+          COMMENT_ID: ${{ needs.authorize.outputs.comment_id }}
+          HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
+          BUILD_ID: ${{ needs.authorize.outputs.build_id }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
+        with:
+          script: |
+            await require('./.github/scripts/smoke-test.cjs').report({ github, context, core });
