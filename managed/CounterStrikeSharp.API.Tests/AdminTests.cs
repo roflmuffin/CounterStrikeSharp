@@ -90,7 +90,33 @@ public class AdminTests
         Assert.NotNull(adminData);
         Assert.Equal("#css/root", adminData.Groups.Single());
     }
-    
+
+    [Fact]
+    public void ShouldAddNewPlayerToGroupWithGroupFlags()
+    {
+        var steamId = new SteamID("STEAM_0:1:4");
+        AdminManager.AddPlayerToGroup(steamId, "#css/admin");
+        Assert.Contains("#css/admin", AdminManager.GetPlayerAdminData(steamId)!.Groups);
+        Assert.True(AdminManager.PlayerHasPermissions(steamId, "@css/kick"));
+    }
+
+    [Fact]
+    public void ShouldAddExistingPlayerToGroup()
+    {
+        // Give the player admin data without any groups first.
+        var steamId = new SteamID("STEAM_0:1:5");
+        AdminManager.AddPlayerPermissions(steamId, "@runtime/existing");
+        var adminData = AdminManager.GetPlayerAdminData(steamId);
+        Assert.NotNull(adminData);
+        Assert.Empty(adminData.Groups);
+
+        AdminManager.AddPlayerToGroup(steamId, "#css/admin");
+
+        Assert.Contains("#css/admin", AdminManager.GetPlayerAdminData(steamId)!.Groups);
+        Assert.True(AdminManager.PlayerHasPermissions(steamId, "@css/kick"));
+        Assert.True(AdminManager.PlayerHasPermissions(steamId, "@runtime/existing"));
+    }
+
     [Fact]
     public void ShouldAddPlayerPermissionOverridesAtRuntime()
     {
