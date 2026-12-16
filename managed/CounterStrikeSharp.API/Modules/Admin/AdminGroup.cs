@@ -163,9 +163,12 @@ namespace CounterStrikeSharp.API.Modules.Admin
                 {
                     Identity = steamId.SteamId64.ToString(),
                     Flags = new(),
-                    Groups = new(groups)
+                    Groups = new()
                 };
+                Admins[steamId] = data;
             }
+
+            data.Groups.UnionWith(groups);
 
             foreach (var group in groups)
             {
@@ -175,7 +178,6 @@ namespace CounterStrikeSharp.API.Modules.Admin
                     groupDef.CommandOverrides.ToList().ForEach(x => data.CommandOverrides[x.Key] = x.Value);
                 }
             }
-            Admins[steamId] = data;
         }
 
         /// <summary>
