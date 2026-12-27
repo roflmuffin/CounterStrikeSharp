@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
@@ -241,5 +242,82 @@ public class TimerTests
         {
             killer.Kill();
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinishedTimer_ReleasesItsCallback(bool repeat)
+    {
+        await WaitOneFrame();
+
+        var (timer, captured) = CreateTimerWithCapture(repeat ? TimerFlags.REPEAT : 0);
+
+        await WaitForSeconds(0.2f);
+        if (repeat) timer.Kill();
+        await WaitOneFrame();
+
+        GC.Collect();
+
+        Assert.False(captured.IsAlive);
+        GC.KeepAlive(timer);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (Timer, WeakReference) CreateTimerWithCapture(TimerFlags flags)
+    {
+        var captured = new object();
+        return (new Timer(0.05f, () => GC.KeepAlive(captured), flags), new WeakReference(captured));
+    }
+
+    [Fact]
+    public async Task KillTimer_AfterItFired_KeepsNewerTimers()
+    {
+        await WaitOneFrame();
+
+        var finished = Enumerable.Range(0, 50).Select(_ => new Timer(0.01f, () => { })).ToList();
+        await WaitForSeconds(0.1f);
+
+        // The new native timers can get the addresses of the finished ones.
+        var fired = 0;
+        for (var i = 0; i < 50; i++) _ = new Timer(0.05f, () => { fired++; });
+        finished.ForEach(timer => timer.Kill());
+
+        await WaitForSeconds(0.2f);
+
+        Assert.Equal(50, fired);
+    }
+
+    [Fact]
+    public async Task KillTimer_KeepsAnotherTimerWithTheSameCallback()
+    {
+        await WaitOneFrame();
+
+        var calls = 0;
+        Action callback = () => { calls++; };
+        var first = new Timer(0.05f, callback, TimerFlags.REPEAT);
+        var second = new Timer(0.05f, callback, TimerFlags.REPEAT);
+
+        first.Kill();
+        await WaitForSeconds(0.2f);
+        second.Kill();
+
+        Assert.True(calls >= 1);
+    }
+
+    [Fact]
+    public async Task AddTimer_RemovesFinishedTimersFromThePlugin()
+    {
+        await WaitOneFrame();
+
+        var plugin = NativeTestsPlugin.Instance;
+        var finished = plugin.AddTimer(0.01f, () => { });
+        await WaitForSeconds(0.1f);
+
+        var running = plugin.AddTimer(10f, () => { });
+
+        Assert.DoesNotContain(finished, plugin.Timers);
+        Assert.Contains(running, plugin.Timers);
+        running.Kill();
     }
 }

@@ -48,6 +48,11 @@ namespace CounterStrikeSharp.API.Core
                 {
                     UnhookSingleEntityOutputInternal(callback.Value.Classname, callback.Value.Output, callback.Value.Handler);
                 }
+
+                foreach (var timer in Timers)
+                {
+                    if (timer.StopsOnMapChange) timer.Kill();
+                }
             });
         }
 
@@ -369,7 +374,7 @@ namespace CounterStrikeSharp.API.Core
         public Timer AddTimer(float interval, Action callback, TimerFlags? flags = null)
         {
             var timer = new Timer(interval, callback, flags ?? 0);
-            Timers.Add(timer);
+            TrackTimer(timer);
             return timer;
         }
 
@@ -384,8 +389,14 @@ namespace CounterStrikeSharp.API.Core
         public Timer AddTickTimer(int tickInterval, Action callback, TimerFlags? flags = null)
         {
             var timer = new Timer(tickInterval * Server.TickInterval, callback, flags ?? 0);
-            Timers.Add(timer);
+            TrackTimer(timer);
             return timer;
+        }
+
+        private void TrackTimer(Timer timer)
+        {
+            Timers.RemoveAll(t => !t.IsActive);
+            Timers.Add(timer);
         }
 
         /// <summary>
