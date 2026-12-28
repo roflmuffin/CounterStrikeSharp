@@ -29,14 +29,47 @@ namespace CounterStrikeSharp.API.Modules.Timers
 
     public class Timer : NativeObject
     {
+        private readonly TimerFlags _flags;
+        private readonly int _referenceId;
+
         public Timer(float interval, Action callback, TimerFlags? flags = null) : base(IntPtr.Zero)
         {
-            Handle = NativeAPI.CreateTimer(interval, callback, (int)(flags ?? 0));
+            _flags = flags ?? 0;
+
+            // Wrapped so that timers sharing a callback do not share a function reference.
+            var reference = FunctionReference.Create(() =>
+            {
+                try
+                {
+                    callback();
+                }
+                finally
+                {
+                    if (!_flags.HasFlag(TimerFlags.REPEAT)) Release();
+                }
+            });
+
+            _referenceId = reference.Identifier;
+            Handle = NativeAPI.CreateTimer(interval, reference, (int)_flags);
         }
+
+        internal bool IsActive { get; private set; } = true;
+
+        internal bool StopsOnMapChange => _flags.HasFlag(TimerFlags.STOP_ON_MAPCHANGE);
 
         public void Kill()
         {
+            // A finished timer is freed natively and its address can be reused by a newer one.
+            if (!IsActive) return;
+
             NativeAPI.KillTimer(Handle);
+            Release();
+        }
+
+        private void Release()
+        {
+            IsActive = false;
+            FunctionReference.Remove(_referenceId);
         }
     }
 }

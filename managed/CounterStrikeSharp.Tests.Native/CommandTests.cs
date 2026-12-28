@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
@@ -79,5 +80,31 @@ public class CommandTests
         await WaitOneFrame();
 
         Assert.True(called, "The 'say' command handler was not called.");
+    }
+
+    [Fact]
+    public async Task RemoveCommandListener_OnlyRemovesTheGivenCommand()
+    {
+        var plugin = NativeTestsPlugin.Instance;
+        var calls = new List<string>();
+        CommandInfo.CommandListenerCallback handler = (_, info) =>
+        {
+            calls.Add(info.GetArg(0));
+            return HookResult.Continue;
+        };
+
+        plugin.AddCommandListener("say", handler);
+        plugin.AddCommandListener("say_team", handler);
+
+        plugin.RemoveCommandListener("say", handler, HookMode.Pre);
+        NativeAPI.IssueServerCommand("say test");
+        NativeAPI.IssueServerCommand("say_team test");
+        await WaitOneFrame();
+        Assert.Equal(["say_team"], calls);
+
+        plugin.RemoveCommandListener("say_team", handler, HookMode.Pre);
+        NativeAPI.IssueServerCommand("say_team test");
+        await WaitOneFrame();
+        Assert.Equal(["say_team"], calls);
     }
 }
