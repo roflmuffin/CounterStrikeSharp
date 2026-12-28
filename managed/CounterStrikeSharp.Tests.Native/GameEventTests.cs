@@ -50,6 +50,29 @@ public class GameEventTests
     }
 
     [Fact]
+    public void DeregisterEventHandler_OnlyRemovesTheGivenMode()
+    {
+        var plugin = NativeTestsPlugin.Instance;
+        var calls = 0;
+        BasePlugin.GameEventHandler<EventDoorClose> handler = (_, _) =>
+        {
+            calls++;
+            return HookResult.Continue;
+        };
+
+        plugin.RegisterEventHandler(handler, HookMode.Pre);
+        plugin.RegisterEventHandler(handler, HookMode.Post);
+
+        plugin.DeregisterEventHandler(handler, HookMode.Post);
+        new EventDoorClose(true).FireEvent(true);
+        Assert.Equal(1, calls);
+
+        plugin.DeregisterEventHandler(handler, HookMode.Pre);
+        new EventDoorClose(true).FireEvent(true);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public void CreateEvent_ReturnsValidPointer()
     {
         var eventPtr = NativeAPI.CreateEvent("player_hurt", true);
